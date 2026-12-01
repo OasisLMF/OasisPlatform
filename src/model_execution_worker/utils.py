@@ -500,15 +500,20 @@ def copy_or_download(source, destination):
     """
     Gets files needed into the storage they need to be in.
 
-    Local storage backends hand back a filesystem path, which is copied directly.
-    Remote backends (S3, Azure, GCS, ...) hand back a pre-authenticated HTTP(S) URL
-    (e.g. an S3 presigned URL or Azure SAS URL), which is fetched with a plain GET
-    rather than a backend-specific SDK call.
+    The server hands back one of:
+      - an HTTP(S) URL (remote storage without a shared bucket / container, e.g. an
+        S3 presigned URL or Azure SAS URL), fetched with a plain GET;
+      - a filesystem path (local / shared-fs storage), copied directly;
+      - an object key (remote storage with a shared bucket / container), fetched
+        through the worker's filestore with the worker's own credentials.
     """
     if not source:
         return
     if not source.startswith("http"):
-        shutil.copy2(source, destination)
+        if os.path.isfile(source):
+            shutil.copy2(source, destination)
+        else:
+            get_filestore(settings).get(source, destination, required=True)
         return
     with requests.get(source, stream=True) as response:
         response.raise_for_status()
