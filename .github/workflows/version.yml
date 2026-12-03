@@ -93,7 +93,7 @@ jobs:
       run: |
         requ_list=( 'requirements-server' 'requirements-worker' 'requirements')
         for fl in "${requ_list[@]}"; do
-          pip-compile --upgrade-package oasislmf==${{ inputs.oasislmf_version }} $fl.in
+          pip-compile --allow-unsafe --upgrade-package oasislmf==${{ inputs.oasislmf_version }} $fl.in
           git add $fl.txt
         done
 
@@ -102,7 +102,7 @@ jobs:
       run: |
         requ_list=( 'requirements-server' 'requirements-worker' 'requirements')
         for fl in "${requ_list[@]}"; do
-          pip-compile --upgrade-package ods-tools==${{ inputs.ods_tools_version }} $fl.in
+          pip-compile --allow-unsafe --upgrade-package ods-tools==${{ inputs.ods_tools_version }} $fl.in
           git add $fl.txt
         done
 
