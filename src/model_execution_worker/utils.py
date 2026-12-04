@@ -10,6 +10,7 @@ __all__ = [
     'MissingModelDataException',
     'prepare_complex_model_file_inputs',
     'config_strip_default_exposure',
+    'config_worker_loss_defaults',
     'unwrap_task_args',
     'get_lookup_success_file',
     'run_oasis',
@@ -279,6 +280,26 @@ def config_strip_default_exposure(config):
         'currency_conversion_json'
     ]
     return {k: v for k, v in config.items() if k not in exclude_list}
+
+
+def config_worker_loss_defaults(config, settings):
+    """ Apply the worker's defaults for loss generation options the model's 'oasislmf.json' leaves unset
+
+    ``[worker] ORCHESTRATOR`` (env ``OASIS_WORKER_ORCHESTRATOR``) runs the loss kernel with the oasislmf
+    event-worker orchestrator instead of the generated bash script. An ``orchestrator`` key in the model's
+    'oasislmf.json' always wins, so a model can opt out on a worker that turns it on. oasislmf versions without
+    the orchestrator drop the option when the loss parameters are built.
+
+    Args:
+        config (dict): the model's 'oasislmf.json' settings.
+        settings (src.conf.iniconf.Settings): the worker settings.
+
+    Returns:
+        dict: ``config`` with the worker defaults added.
+    """
+    if 'orchestrator' not in config and settings.getboolean('worker', 'ORCHESTRATOR', fallback=False):
+        return {**config, 'orchestrator': True}
+    return config
 
 
 class TemporaryDir(object):

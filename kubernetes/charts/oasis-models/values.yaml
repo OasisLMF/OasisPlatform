@@ -105,6 +105,14 @@ workers:
         type: model-data
         mountPath: /home/worker/model
         source: host  # Can either be 'host' or 'azureFiles':
+    # Container resources (optional). A memory limit also caps the oasislmf orchestrator: its resource manager reads
+    # the pod's cgroup limit and sizes its worker pool to it. Without one it sees the node's memory, and a busy node
+    # can OOM-kill the worker instead. Set OASIS_WORKER_ORCHESTRATOR=True in env to run with the orchestrator.
+    #    resources:
+    #      requests:
+    #        memory: 4Gi
+    #      limits:
+    #        memory: 6Gi
 
 
 

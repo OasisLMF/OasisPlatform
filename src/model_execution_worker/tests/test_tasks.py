@@ -146,6 +146,46 @@ class StartAnalysis(TestCase):
                     self.assertEqual(called_args.get('analysis_settings.json', None), params.get('analysis_settings.json'))
                     tarfile.assert_called_once_with(mock.ANY, os.path.join(run_dir, 'output'), 'output', compression='gz')
 
+    def test_worker_orchestrator_setting___orchestrator_passed_to_loss_params(self):
+        with TemporaryDirectory() as media_root, \
+                TemporaryDirectory() as model_data_dir, \
+                TemporaryDirectory() as run_dir, \
+                TemporaryDirectory() as log_dir, \
+                TemporaryDirectory() as work_dir:
+            with SettingsPatcher(
+                    MODEL_SUPPLIER_ID='supplier',
+                    MODEL_ID='model',
+                    MODEL_VERSION_ID='version',
+                    MEDIA_ROOT=media_root,
+                    MODEL_DATA_DIRECTORY=model_data_dir,
+                    WORKING_DIRECTORY=work_dir,
+                    ORCHESTRATOR='True',):
+                self.create_tar(str(Path(media_root, 'location.tar')))
+                Path(run_dir, 'output').mkdir(parents=True)
+                log_file = Path(log_dir, 'log-file.log').touch()
+                with open(Path(media_root, 'analysis_settings.json'), 'w') as f:
+                    json.dump({'model_name_id': 'PiWind', 'model_supplier_id': 'OasisLMF', 'gul_output': True,
+                               'gul_summaries': [{'id': 1}]}, f)
+                with open(Path(model_data_dir, 'oasislmf.json'), 'w') as f:
+                    json.dump({'kernel_num_processes': 2}, f)
+
+                @contextmanager
+                def fake_run_dir(*args, **kwargs):
+                    yield run_dir
+
+                with patch('oasislmf.manager.OasisManager._params_generate_oasis_losses', Mock(side_effect=lambda **kw: dict(kw))) as params_mock, \
+                        patch('oasislmf.manager.OasisManager.generate_oasis_losses', Mock(return_value='mocked result')) as cmd_mock, \
+                        patch('src.model_execution_worker.tasks.get_worker_versions', Mock(return_value='')), \
+                        patch('oasis_data_manager.filestore.backends.base.BaseStorage.compress'), \
+                        patch('src.model_execution_worker.tasks.TASK_LOG_DIR', log_dir), \
+                        patch('src.model_execution_worker.tasks.TemporaryDir', fake_run_dir):
+
+                    start_analysis('analysis_settings.json', 'location.tar', log_filename=log_file, analysis_pk=1)
+
+                    self.assertIs(params_mock.call_args.kwargs.get('orchestrator'), True)
+                    self.assertIs(cmd_mock.call_args.kwargs.get('orchestrator'), True)
+                    self.assertEqual(cmd_mock.call_args.kwargs.get('kernel_num_processes'), 2)
+
 
 class StartAnalysisTask(TestCase):
     @given(pk=integers(), location=text(), analysis_settings_path=text())
