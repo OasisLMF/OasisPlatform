@@ -87,6 +87,13 @@ COPY ./src/model_execution_worker/ ./src/model_execution_worker/
 COPY ./src/utils/ ./src/utils/
 COPY ./src/utils/worker_bashrc /home/worker/.bashrc
 
+# The task modules were renamed (tasks -> v1_worker_tasks, distributed_tasks -> v2_worker_tasks).
+# Link the old names so `celery -A src.model_execution_worker.tasks` / `.distributed_tasks` still
+# works, e.g. probes in released Helm charts or custom start commands. Tasks have explicit names,
+# so a worker started from either path registers the same tasks.
+RUN ln -s v1_worker_tasks.py ./src/model_execution_worker/tasks.py \
+ && ln -s v2_worker_tasks.py ./src/model_execution_worker/distributed_tasks.py
+
 RUN mkdir -p /var/oasis \
              /home/worker/model \
              /var/log/oasis/tasks \
