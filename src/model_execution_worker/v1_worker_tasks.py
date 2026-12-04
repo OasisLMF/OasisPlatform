@@ -315,14 +315,15 @@ def start_analysis(analysis_settings, input_location, complex_data_files=None, *
         if model_storage:
             model_storage_settings_file = os.path.join(run_dir, 'model_storage.json')
             with open(model_storage_settings_file, "w") as f:
-                config = model_storage.to_config()
-                # config["options"]["root_dir"] = os.path.join(
-                #    config["options"].get("root_dir", ""),
+                # Separate name: 'config' holds the model's oasislmf.json, used for the run params below
+                storage_config = model_storage.to_config()
+                # storage_config["options"]["root_dir"] = os.path.join(
+                #    storage_config["options"].get("root_dir", ""),
                 #    settings.get("worker", "MODEL_SUPPLIER_ID"),
                 #    settings.get("worker", "MODEL_ID"),
                 #    settings.get("worker", "MODEL_VERSION_ID"),
                 # )
-                json.dump(model_storage.to_config(), f, indent=4)
+                json.dump(storage_config, f, indent=4)
             task_params['model_storage_json'] = model_storage_settings_file
 
         if complex_data_files:
