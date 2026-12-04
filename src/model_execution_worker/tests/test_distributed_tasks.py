@@ -20,12 +20,10 @@ from src.model_execution_worker.utils import (
     store_subject_at_risk_chunks,
     merge_dataframes,
     split_subject_at_risk_data,
-    _csv_lines_mergeable,
-    _merge_csv_streaming,
-    _merge_parquet_streaming,
     take_first,
     get_keys_format,
 )
+from src.model_execution_worker.utils.merge import _csv_lines_mergeable, _merge_csv_streaming, _merge_parquet_streaming
 from src.model_execution_worker.distributed_tasks import (
     merge_chunk_log_storage,
     handle_task_failure,
@@ -126,7 +124,7 @@ class MergeCsvStreaming(TestCase):
         """Merge chunk_texts via the line path and the column path; each must output `expected`."""
         for lines_path in (True, False):
             with self.subTest(lines_path=lines_path), TemporaryDirectory() as tmp_dir, \
-                    patch('src.model_execution_worker.utils._csv_lines_mergeable', return_value=lines_path):
+                    patch('src.model_execution_worker.utils.merge._csv_lines_mergeable', return_value=lines_path):
                 chunks = []
                 for i, text in enumerate(chunk_texts):
                     chunks.append(Path(tmp_dir, f'{i}.csv'))
@@ -299,9 +297,9 @@ class MergeParquetStreaming(TestCase):
 
 class MergeDataframes(TestCase):
     def test_empty_path_list___warns_and_returns_without_dispatching(self):
-        with patch('src.model_execution_worker.utils._merge_csv_streaming') as csv_mock, \
-                patch('src.model_execution_worker.utils._merge_parquet_streaming') as parquet_mock, \
-                patch('src.model_execution_worker.utils.logger') as logger_mock:
+        with patch('src.model_execution_worker.utils.merge._merge_csv_streaming') as csv_mock, \
+                patch('src.model_execution_worker.utils.merge._merge_parquet_streaming') as parquet_mock, \
+                patch('src.model_execution_worker.utils.merge.logger') as logger_mock:
             merge_dataframes([], 'output.csv', 'csv')
 
             csv_mock.assert_not_called()
@@ -309,16 +307,16 @@ class MergeDataframes(TestCase):
             logger_mock.warning.assert_called_once()
 
     def test_csv_file_type___dispatches_to_csv_streaming(self):
-        with patch('src.model_execution_worker.utils._merge_csv_streaming') as csv_mock, \
-                patch('src.model_execution_worker.utils._merge_parquet_streaming') as parquet_mock:
+        with patch('src.model_execution_worker.utils.merge._merge_csv_streaming') as csv_mock, \
+                patch('src.model_execution_worker.utils.merge._merge_parquet_streaming') as parquet_mock:
             merge_dataframes(['a.csv'], 'output.csv', 'csv')
 
             csv_mock.assert_called_once_with(['a.csv'], 'output.csv')
             parquet_mock.assert_not_called()
 
     def test_parquet_file_type___dispatches_to_parquet_streaming(self):
-        with patch('src.model_execution_worker.utils._merge_csv_streaming') as csv_mock, \
-                patch('src.model_execution_worker.utils._merge_parquet_streaming') as parquet_mock:
+        with patch('src.model_execution_worker.utils.merge._merge_csv_streaming') as csv_mock, \
+                patch('src.model_execution_worker.utils.merge._merge_parquet_streaming') as parquet_mock:
             merge_dataframes(['a.parquet'], 'output.parquet', 'parquet')
 
             parquet_mock.assert_called_once_with(['a.parquet'], 'output.parquet')
@@ -430,7 +428,7 @@ class SubjectAtRiskChunkFiles(TestCase):
             split_dir = os.path.join(tmp_dir, 'split')
             os.makedirs(split_dir)
             self.params['sar_chunks'] = store_subject_at_risk_chunks(self.params, num_chunks, split_dir, filestore=storage)
-            with patch('src.model_execution_worker.utils.load_subject_at_risk_data') as full_load, \
+            with patch('src.model_execution_worker.utils.keys.load_subject_at_risk_data') as full_load, \
                     patch.object(storage, 'get') as storage_get:
                 chunks = []
                 for idx in range(num_chunks):

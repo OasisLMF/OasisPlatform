@@ -14,7 +14,8 @@ from celery.exceptions import Terminated
 from celery.worker import state as worker_state
 from oasislmf.utils.exceptions import OasisExceptionNoKeys
 
-from src.model_execution_worker import oasis_subprocess_runner, utils
+from src.model_execution_worker import oasis_subprocess_runner
+from src.model_execution_worker.utils import run as run_utils
 
 FAKE_MANAGER = 'src.model_execution_worker.tests.fake_oasis_manager:FakeManager'
 FAKE_FUNCTION = 'src.model_execution_worker.tests.fake_oasis_manager:add'
@@ -66,33 +67,33 @@ class RoutingTests(TestCase):
     def test_default___manager_is_called_in_process(self):
         with mock.patch.object(oasis_subprocess_runner, '_pool_in_process', False), \
                 mock.patch('oasislmf.manager.OasisManager') as manager, \
-                mock.patch.object(utils, 'run_in_subprocess') as run_in_subprocess:
+                mock.patch.object(run_utils, 'run_in_subprocess') as run_in_subprocess:
             manager.return_value.generate_losses_dir.return_value = {'settings': 1}
-            self.assertEqual(utils.run_oasis('generate_losses_dir', a=1), {'settings': 1})
+            self.assertEqual(run_utils.run_oasis('generate_losses_dir', a=1), {'settings': 1})
         manager.return_value.generate_losses_dir.assert_called_once_with(a=1)
         run_in_subprocess.assert_not_called()
 
     def test_in_process_pool___subprocess_is_used(self):
         with mock.patch.object(oasis_subprocess_runner, '_pool_in_process', True), \
                 mock.patch('oasislmf.manager.OasisManager') as manager, \
-                mock.patch.object(utils, 'run_in_subprocess', return_value={'settings': 1}) as run_in_subprocess:
-            self.assertEqual(utils.run_oasis('generate_losses_dir', a=1), {'settings': 1})
+                mock.patch.object(run_utils, 'run_in_subprocess', return_value={'settings': 1}) as run_in_subprocess:
+            self.assertEqual(run_utils.run_oasis('generate_losses_dir', a=1), {'settings': 1})
         run_in_subprocess.assert_called_once_with(oasis_subprocess_runner.MANAGER, {'a': 1}, method='generate_losses_dir')
         manager.assert_not_called()
 
     def test_run_function___in_process_gets_in_process_only_kwargs(self):
         func = mock.Mock(__module__='some.module', __qualname__='func', return_value=3)
         with mock.patch.object(oasis_subprocess_runner, '_pool_in_process', False), \
-                mock.patch.object(utils, 'run_in_subprocess') as run_in_subprocess:
-            self.assertEqual(utils.run_function(func, in_process_only={'filestore': 'fs'}, a=1), 3)
+                mock.patch.object(run_utils, 'run_in_subprocess') as run_in_subprocess:
+            self.assertEqual(run_utils.run_function(func, in_process_only={'filestore': 'fs'}, a=1), 3)
         func.assert_called_once_with(a=1, filestore='fs')
         run_in_subprocess.assert_not_called()
 
     def test_run_function___subprocess_gets_import_path_and_json_kwargs_only(self):
         func = mock.Mock(__module__='some.module', __qualname__='func')
         with mock.patch.object(oasis_subprocess_runner, '_pool_in_process', True), \
-                mock.patch.object(utils, 'run_in_subprocess', return_value=3) as run_in_subprocess:
-            self.assertEqual(utils.run_function(func, in_process_only={'filestore': 'fs'}, a=1), 3)
+                mock.patch.object(run_utils, 'run_in_subprocess', return_value=3) as run_in_subprocess:
+            self.assertEqual(run_utils.run_function(func, in_process_only={'filestore': 'fs'}, a=1), 3)
         run_in_subprocess.assert_called_once_with('some.module:func', {'a': 1})
         func.assert_not_called()
 

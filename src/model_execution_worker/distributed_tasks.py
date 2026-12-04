@@ -23,13 +23,13 @@ from ..common.filestore.filestore import get_archive_compression, get_filestore,
 from ..conf import celeryconf_v2 as celery_conf
 from ..conf.iniconf import settings, settings_local
 from .celery_error_handler import OasisWorkerTask
-from .extract import extract_tar_once
 
 from .utils import (
     LoggingTaskContext,
     log_params,
     paths_to_absolute_paths,
     TemporaryDir,
+    extract_tar_once,
     get_oasislmf_config_path,
     get_model_settings,
     get_worker_versions,
