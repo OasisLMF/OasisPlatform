@@ -37,6 +37,7 @@ from .utils import (
     get_worker_versions,
     prepare_complex_model_file_inputs,
     config_strip_default_exposure,
+    config_add_model_settings,
     notify_api_status_v1,
     get_lookup_success_file,
     run_oasis,
@@ -289,7 +290,7 @@ def start_analysis(analysis_settings, input_location, complex_data_files=None, *
 
         # oasislmf.json
         config_path = get_oasislmf_config_path(settings)
-        config = config_strip_default_exposure(get_json(config_path))
+        config = config_add_model_settings(config_strip_default_exposure(get_json(config_path)), settings)
         task_params = {
             'oasis_files_dir': oasis_files_dir,
             'model_run_dir': run_dir,
@@ -457,7 +458,7 @@ def generate_input(self,
             )
 
         config_path = get_oasislmf_config_path(settings)
-        config = config_strip_default_exposure(get_json(config_path))
+        config = config_add_model_settings(config_strip_default_exposure(get_json(config_path)), settings)
         lookup_params = {**config, **task_params}
         gen_files_params = OasisManager()._params_generate_oasis_files(**lookup_params)
         gen_files_params['oed_schema_info'] = config.get('oed_schema_info', get_worker_versions()['oed-schema'])

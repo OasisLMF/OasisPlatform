@@ -12,6 +12,7 @@ from .task_logging import (
 from .config import (
     paths_to_absolute_paths,
     config_strip_default_exposure,
+    config_add_model_settings,
     get_oasislmf_config_path,
     get_model_settings,
     get_oed_version,
@@ -66,6 +67,7 @@ __all__ = [
     'log_params',
     'paths_to_absolute_paths',
     'config_strip_default_exposure',
+    'config_add_model_settings',
     'get_oasislmf_config_path',
     'get_model_settings',
     'get_oed_version',
