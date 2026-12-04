@@ -10,6 +10,7 @@ __all__ = [
     'MissingModelDataException',
     'prepare_complex_model_file_inputs',
     'config_strip_default_exposure',
+    'config_worker_loss_defaults',
     'unwrap_task_args',
     'get_lookup_success_file',
     'run_oasis',
@@ -279,6 +280,14 @@ def config_strip_default_exposure(config):
         'currency_conversion_json'
     ]
     return {k: v for k, v in config.items() if k not in exclude_list}
+
+
+def config_worker_loss_defaults(config, settings):
+    """ Add worker-level loss options (e.g. [worker] ORCHESTRATOR) that the model's oasislmf.json leaves unset
+    """
+    if 'orchestrator' not in config and settings.getboolean('worker', 'ORCHESTRATOR', fallback=False):
+        return {**config, 'orchestrator': True}
+    return config
 
 
 class TemporaryDir(object):
