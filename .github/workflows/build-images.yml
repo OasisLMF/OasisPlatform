@@ -160,6 +160,8 @@ jobs:
         build-args: |
           oasislmf_branch=${{ inputs.oasislmf_branch }}
           ods_tools_branch=${{ inputs.ods_branch }}
+        secrets: |
+          github_token=${{ secrets.GITHUB_TOKEN }}
 
     - name: Test image efficiency
       if: env.SEVERITY != 'SKIP'
