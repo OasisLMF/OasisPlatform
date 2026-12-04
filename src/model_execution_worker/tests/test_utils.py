@@ -3,8 +3,9 @@ import os
 import threading
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from unittest import TestCase
+from unittest.mock import patch, MagicMock
 
-from src.model_execution_worker.utils import LoggingTaskContext, get_lookup_success_file
+from src.model_execution_worker.utils import LoggingTaskContext, get_lookup_success_file, copy_or_download
 
 
 def _free_log_path():
@@ -216,3 +217,47 @@ class GetLookupSuccessFile(TestCase):
             open(os.path.join(d, 'gul_summary_map.csv'), 'w').close()
             open(os.path.join(d, 'gul_summary_map.parquet'), 'w').close()
             self.assertEqual(get_lookup_success_file(d), os.path.join(d, 'gul_summary_map.parquet'))
+
+
+class CopyOrDownload(TestCase):
+    def test_no_source___nothing_done(self):
+        with patch('src.model_execution_worker.utils.get_filestore') as get_filestore, \
+                patch('src.model_execution_worker.utils.requests.get') as get:
+            copy_or_download(None, '/unused')
+        get_filestore.assert_not_called()
+        get.assert_not_called()
+
+    def test_local_path___file_copied(self):
+        with TemporaryDirectory() as d:
+            src = os.path.join(d, 'src.csv')
+            dst = os.path.join(d, 'dst.csv')
+            with open(src, 'w') as f:
+                f.write('a,b\n1,2\n')
+            with patch('src.model_execution_worker.utils.get_filestore') as get_filestore:
+                copy_or_download(src, dst)
+            get_filestore.assert_not_called()
+            with open(dst) as f:
+                self.assertEqual(f.read(), 'a,b\n1,2\n')
+
+    def test_object_key___fetched_through_filestore(self):
+        filestore = MagicMock()
+        with patch('src.model_execution_worker.utils.get_filestore', return_value=filestore), \
+                patch('src.model_execution_worker.utils.requests.get') as get:
+            copy_or_download('oasis/files/abc123.csv', '/tmp/run/location.csv')
+        filestore.get.assert_called_once_with('oasis/files/abc123.csv', '/tmp/run/location.csv', required=True)
+        get.assert_not_called()
+
+    def test_url___fetched_over_http(self):
+        response = MagicMock()
+        response.iter_content.return_value = [b'a,b\n', b'1,2\n']
+        response.__enter__.return_value = response
+        with TemporaryDirectory() as d:
+            dst = os.path.join(d, 'dst.csv')
+            with patch('src.model_execution_worker.utils.get_filestore') as get_filestore, \
+                    patch('src.model_execution_worker.utils.requests.get', return_value=response) as get:
+                copy_or_download('https://bucket.s3.amazonaws.com/abc123.csv?X-Amz-Signature=x', dst)
+            get.assert_called_once()
+            get_filestore.assert_not_called()
+            response.raise_for_status.assert_called_once()
+            with open(dst, 'rb') as f:
+                self.assertEqual(f.read(), b'a,b\n1,2\n')
