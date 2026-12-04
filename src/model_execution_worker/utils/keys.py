@@ -14,7 +14,7 @@ from ...conf.iniconf import settings
 logger = logging.getLogger(__name__)
 
 
-# --- keys generation (lookup) helpers, used by distributed_tasks ------------ #
+# --- keys generation (lookup) helpers, used by v2_worker_tasks ------------ #
 # Kept free of the celery app so they can also run in a subprocess (`run_function`).
 
 KEYS_FORMAT_EXT = {'parquet': 'parquet', 'oasis': 'csv'}
@@ -22,7 +22,7 @@ KEYS_FORMAT_EXT = {'parquet': 'parquet', 'oasis': 'csv'}
 
 @functools.lru_cache(maxsize=None)
 def _worker_filestore():
-    """ The worker's filestore, built from its settings (as `distributed_tasks.filestore`) """
+    """ The worker's filestore, built from its settings (as `v2_worker_tasks.filestore`) """
     return get_filestore(settings)
 
 
