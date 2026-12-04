@@ -20,13 +20,11 @@ from src.model_execution_worker.utils import (
     store_subject_at_risk_chunks,
     merge_dataframes,
     split_subject_at_risk_data,
-    _csv_lines_mergeable,
-    _merge_csv_streaming,
-    _merge_parquet_streaming,
     take_first,
     get_keys_format,
 )
-from src.model_execution_worker.distributed_tasks import (
+from src.model_execution_worker.utils.merge import _csv_lines_mergeable, _merge_csv_streaming, _merge_parquet_streaming
+from src.model_execution_worker.v2_worker_tasks import (
     merge_chunk_log_storage,
     handle_task_failure,
     generate_losses_chunk,
@@ -126,7 +124,7 @@ class MergeCsvStreaming(TestCase):
         """Merge chunk_texts via the line path and the column path; each must output `expected`."""
         for lines_path in (True, False):
             with self.subTest(lines_path=lines_path), TemporaryDirectory() as tmp_dir, \
-                    patch('src.model_execution_worker.utils._csv_lines_mergeable', return_value=lines_path):
+                    patch('src.model_execution_worker.utils.merge._csv_lines_mergeable', return_value=lines_path):
                 chunks = []
                 for i, text in enumerate(chunk_texts):
                     chunks.append(Path(tmp_dir, f'{i}.csv'))
@@ -299,9 +297,9 @@ class MergeParquetStreaming(TestCase):
 
 class MergeDataframes(TestCase):
     def test_empty_path_list___warns_and_returns_without_dispatching(self):
-        with patch('src.model_execution_worker.utils._merge_csv_streaming') as csv_mock, \
-                patch('src.model_execution_worker.utils._merge_parquet_streaming') as parquet_mock, \
-                patch('src.model_execution_worker.utils.logger') as logger_mock:
+        with patch('src.model_execution_worker.utils.merge._merge_csv_streaming') as csv_mock, \
+                patch('src.model_execution_worker.utils.merge._merge_parquet_streaming') as parquet_mock, \
+                patch('src.model_execution_worker.utils.merge.logger') as logger_mock:
             merge_dataframes([], 'output.csv', 'csv')
 
             csv_mock.assert_not_called()
@@ -309,16 +307,16 @@ class MergeDataframes(TestCase):
             logger_mock.warning.assert_called_once()
 
     def test_csv_file_type___dispatches_to_csv_streaming(self):
-        with patch('src.model_execution_worker.utils._merge_csv_streaming') as csv_mock, \
-                patch('src.model_execution_worker.utils._merge_parquet_streaming') as parquet_mock:
+        with patch('src.model_execution_worker.utils.merge._merge_csv_streaming') as csv_mock, \
+                patch('src.model_execution_worker.utils.merge._merge_parquet_streaming') as parquet_mock:
             merge_dataframes(['a.csv'], 'output.csv', 'csv')
 
             csv_mock.assert_called_once_with(['a.csv'], 'output.csv')
             parquet_mock.assert_not_called()
 
     def test_parquet_file_type___dispatches_to_parquet_streaming(self):
-        with patch('src.model_execution_worker.utils._merge_csv_streaming') as csv_mock, \
-                patch('src.model_execution_worker.utils._merge_parquet_streaming') as parquet_mock:
+        with patch('src.model_execution_worker.utils.merge._merge_csv_streaming') as csv_mock, \
+                patch('src.model_execution_worker.utils.merge._merge_parquet_streaming') as parquet_mock:
             merge_dataframes(['a.parquet'], 'output.parquet', 'parquet')
 
             parquet_mock.assert_called_once_with(['a.parquet'], 'output.parquet')
@@ -430,7 +428,7 @@ class SubjectAtRiskChunkFiles(TestCase):
             split_dir = os.path.join(tmp_dir, 'split')
             os.makedirs(split_dir)
             self.params['sar_chunks'] = store_subject_at_risk_chunks(self.params, num_chunks, split_dir, filestore=storage)
-            with patch('src.model_execution_worker.utils.load_subject_at_risk_data') as full_load, \
+            with patch('src.model_execution_worker.utils.keys.load_subject_at_risk_data') as full_load, \
                     patch.object(storage, 'get') as storage_get:
                 chunks = []
                 for idx in range(num_chunks):
@@ -551,9 +549,9 @@ class HandleTaskFailureSignal(TestCase):
             with open(log_path, 'w') as f:
                 f.write('KERNEL_STDERR:\nboom\nSTDOUT:\nfailure output\n')
 
-            with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', tmp_dir), \
-                    patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
-                    patch('src.model_execution_worker.distributed_tasks.signature') as signature_mock:
+            with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', tmp_dir), \
+                    patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
+                    patch('src.model_execution_worker.v2_worker_tasks.signature') as signature_mock:
                 filestore_mock.put.return_value = 'remote/log-location.txt'
 
                 handle_task_failure(kwargs=task_args, args=[], task_id='task-99')
@@ -575,9 +573,9 @@ class HandleTaskFailureSignal(TestCase):
         with TemporaryDirectory() as tmp_dir:
             task_args = self._task_args(slug='some-other-task')
 
-            with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', tmp_dir), \
-                    patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
-                    patch('src.model_execution_worker.distributed_tasks.signature') as signature_mock:
+            with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', tmp_dir), \
+                    patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
+                    patch('src.model_execution_worker.v2_worker_tasks.signature') as signature_mock:
                 handle_task_failure(kwargs=task_args, args=[], task_id='task-1')
 
                 filestore_mock.put.assert_not_called()
@@ -609,10 +607,10 @@ class GenerateLossesOutputCombineFiles(TestCase):
             'input_location': 'stored-inputs.tar.gz',
             **chunk_params,
         }]
-        with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
+        with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
                 patch('oasislmf.manager.OasisManager') as self.manager_mock:
             filestore_mock.put.side_effect = lambda ref, filename=None, **kw: filename or f'{os.path.basename(str(ref))}.tar.gz'
             result = generate_losses_output.run(params, analysis_id=1, run_data_uuid='run-uuid', slug='generate-losses-output')
@@ -682,10 +680,10 @@ class WriteInputFiles(TestCase):
         params = {'keys_data': 'keys-data.tar.gz', 'log_storage': {}}
         if keys_format:
             params['keys_format'] = keys_format
-        with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
+        with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
                 patch('oasislmf.manager.OasisManager') as manager_mock:
             filestore_mock.extract.side_effect = extract_keys
             write_input_files.run(params, analysis_id=1, run_data_uuid='run-uuid', slug='write-input-files')
@@ -732,11 +730,11 @@ class PreAnalysisHookChunks(TestCase):
 
         with TemporaryDirectory() as run_dir:
             params = {'log_storage': {}}
-            with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                    patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                    patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                    patch('src.model_execution_worker.distributed_tasks.filestore'), \
-                    patch('src.model_execution_worker.distributed_tasks.store_subject_at_risk_chunks') as store_chunks:
+            with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                    patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                    patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                    patch('src.model_execution_worker.v2_worker_tasks.filestore'), \
+                    patch('src.model_execution_worker.v2_worker_tasks.store_subject_at_risk_chunks') as store_chunks:
                 result = pre_analysis_hook.run(params, analysis_id=1, run_data_uuid='run-uuid', slug='pre-analysis-hook', num_chunks=1)
 
         store_chunks.assert_not_called()
@@ -822,10 +820,10 @@ class PreAnalysisHookExtraFiles(TestCase):
                 'oed_location_csv': os.path.join(self.inputs_dir, 'location.csv'),
                 'check_oed': False,
             }
-            with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                    patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                    patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                    patch('src.model_execution_worker.distributed_tasks.filestore', storage):
+            with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                    patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                    patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                    patch('src.model_execution_worker.v2_worker_tasks.filestore', storage):
                 params = pre_analysis_hook.run(params, analysis_id=1, run_data_uuid='run-uuid',
                                                slug='pre-analysis-hook', num_chunks=1)
             self.assertIn('pre_analysis_files', params)
@@ -849,10 +847,10 @@ class PreAnalysisHookExtraFiles(TestCase):
                     str(p.relative_to(kwargs['target_dir'])): p.read_text()
                     for p in Path(kwargs['target_dir']).rglob('*') if p.is_file() and p.suffix != '.parquet'})
 
-            with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                    patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                    patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                    patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
+            with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                    patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                    patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                    patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
                     patch('oasislmf.manager.OasisManager') as manager_mock:
                 filestore_mock.extract.side_effect = extract
                 manager_mock.return_value.generate_files.side_effect = generate_files
@@ -887,11 +885,11 @@ class ArchiveCompressionType(TestCase):
             return run_dir if option == 'base_run_dir' else fallback
 
         with TemporaryDirectory() as run_dir, \
-                patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                patch('src.model_execution_worker.distributed_tasks.ARCHIVE_COMPRESSION_TYPE', 'zst'), \
-                patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
+                patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                patch('src.model_execution_worker.v2_worker_tasks.ARCHIVE_COMPRESSION_TYPE', 'zst'), \
+                patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
                 patch('oasislmf.manager.OasisManager'):
             filestore_mock.archive_suffix.side_effect = lambda compression: {'gz': 'tar.gz', 'zst': 'tar.zst'}[compression]
             prepare_losses_generation_directory.run(
@@ -913,11 +911,11 @@ class ArchiveCompressionType(TestCase):
             def settings_get(section, option, fallback=None):
                 return run_dir if option == 'base_run_dir' else fallback
 
-            with patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                    patch('src.model_execution_worker.distributed_tasks.ARCHIVE_COMPRESSION_TYPE', 'zst'), \
-                    patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                    patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                    patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
+            with patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                    patch('src.model_execution_worker.v2_worker_tasks.ARCHIVE_COMPRESSION_TYPE', 'zst'), \
+                    patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                    patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                    patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
                     patch('oasislmf.manager.OasisManager'):
                 filestore_mock.put.side_effect = lambda ref, filename=None, **kw: filename or 'stored.tar.zst'
                 params = [{'chunk_work_location': 'work-1.tar.zst', 'chunk_log_location': 'log-1.tar.zst',
@@ -951,11 +949,11 @@ class ModelStorageJson(TestCase):
             return run_dir if option == 'base_run_dir' else fallback
 
         with TemporaryDirectory() as run_dir, \
-                patch('src.model_execution_worker.distributed_tasks.TASK_LOG_DIR', run_dir), \
-                patch('src.model_execution_worker.distributed_tasks.settings.get', side_effect=settings_get), \
-                patch('src.model_execution_worker.distributed_tasks.notify_api_task_started'), \
-                patch('src.model_execution_worker.distributed_tasks.model_storage', model_storage), \
-                patch('src.model_execution_worker.distributed_tasks.filestore') as filestore_mock, \
+                patch('src.model_execution_worker.v2_worker_tasks.TASK_LOG_DIR', run_dir), \
+                patch('src.model_execution_worker.v2_worker_tasks.settings.get', side_effect=settings_get), \
+                patch('src.model_execution_worker.v2_worker_tasks.notify_api_task_started'), \
+                patch('src.model_execution_worker.v2_worker_tasks.model_storage', model_storage), \
+                patch('src.model_execution_worker.v2_worker_tasks.filestore') as filestore_mock, \
                 patch('oasislmf.manager.OasisManager') as manager_mock:
             filestore_mock.archive_suffix.return_value = 'tar.gz'
             manager_mock.return_value.generate_losses_dir.side_effect = capture
