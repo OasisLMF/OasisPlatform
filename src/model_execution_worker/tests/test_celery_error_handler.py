@@ -5,7 +5,7 @@ from celery.exceptions import Terminated
 from celery.signals import task_failure, task_revoked
 from celery.worker import state as worker_state
 
-from src.model_execution_worker.celery_error_handler import OasisWorkerTask
+from src.model_execution_worker.runtime.celery_error_handler import OasisWorkerTask
 
 
 class CancelledTaskTests(TestCase):

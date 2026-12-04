@@ -14,7 +14,7 @@ from celery.exceptions import Terminated
 from celery.worker import state as worker_state
 from oasislmf.utils.exceptions import OasisExceptionNoKeys
 
-from src.model_execution_worker import oasis_subprocess_runner
+from src.model_execution_worker.runtime import oasis_subprocess_runner
 from src.model_execution_worker.utils import run as run_utils
 
 FAKE_MANAGER = 'src.model_execution_worker.tests.fake_oasis_manager:FakeManager'

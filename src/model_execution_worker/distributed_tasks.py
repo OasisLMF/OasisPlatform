@@ -22,7 +22,7 @@ from pathlib2 import Path
 from ..common.filestore.filestore import get_archive_compression, get_filestore, remote_subdir
 from ..conf import celeryconf_v2 as celery_conf
 from ..conf.iniconf import settings, settings_local
-from .celery_error_handler import OasisWorkerTask
+from .runtime.celery_error_handler import OasisWorkerTask
 
 from .utils import (
     LoggingTaskContext,

@@ -1,5 +1,5 @@
 """Running oasislmf (or a worker function) in-process or in a killable subprocess."""
-from ..oasis_subprocess_runner import MANAGER, run_in_subprocess, subprocess_enabled
+from ..runtime.oasis_subprocess_runner import MANAGER, run_in_subprocess, subprocess_enabled
 
 
 def run_oasis(method, **kwargs):
