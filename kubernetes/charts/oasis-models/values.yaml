@@ -105,6 +105,12 @@ workers:
         type: model-data
         mountPath: /home/worker/model
         source: host  # Can either be 'host' or 'azureFiles':
+    # Container resources (optional), the orchestrator sizes its worker pool to the memory limit
+    #    resources:
+    #      requests:
+    #        memory: 4Gi
+    #      limits:
+    #        memory: 6Gi
 
 
 

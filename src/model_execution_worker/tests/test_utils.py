@@ -4,8 +4,10 @@ import threading
 from pathlib import Path
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from unittest import TestCase
+from unittest.mock import patch
 
-from src.model_execution_worker.utils import LoggingTaskContext, extract_tar_once, get_lookup_success_file
+from src.conf.iniconf import Settings
+from src.model_execution_worker.utils import LoggingTaskContext, config_worker_loss_defaults, extract_tar_once, get_lookup_success_file
 
 
 def _free_log_path():
@@ -217,6 +219,28 @@ class GetLookupSuccessFile(TestCase):
             open(os.path.join(d, 'gul_summary_map.csv'), 'w').close()
             open(os.path.join(d, 'gul_summary_map.parquet'), 'w').close()
             self.assertEqual(get_lookup_success_file(d), os.path.join(d, 'gul_summary_map.parquet'))
+
+
+class ConfigWorkerLossDefaults(TestCase):
+    def _defaults(self, config, env):
+        with patch.dict(os.environ, env):
+            return config_worker_loss_defaults(config, Settings())
+
+    def test_worker_setting_unset___config_unchanged(self):
+        config = {'kernel_num_processes': 4}
+        self.assertEqual(self._defaults(config, {}), {'kernel_num_processes': 4})
+
+    def test_worker_setting_on___orchestrator_added(self):
+        config = {'kernel_num_processes': 4}
+        self.assertEqual(self._defaults(config, {'OASIS_WORKER_ORCHESTRATOR': 'True'}), {'kernel_num_processes': 4, 'orchestrator': True})
+        self.assertEqual(config, {'kernel_num_processes': 4})
+
+    def test_worker_setting_off___orchestrator_not_added(self):
+        self.assertEqual(self._defaults({}, {'OASIS_WORKER_ORCHESTRATOR': 'False'}), {})
+
+    def test_model_config_sets_orchestrator___model_config_wins(self):
+        env = {'OASIS_WORKER_ORCHESTRATOR': 'True'}
+        self.assertEqual(self._defaults({'orchestrator': False}, env), {'orchestrator': False})
 
 
 class FakeFilestore:

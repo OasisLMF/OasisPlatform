@@ -42,6 +42,14 @@ def config_strip_default_exposure(config):
     return {k: v for k, v in config.items() if k not in exclude_list}
 
 
+def config_worker_loss_defaults(config, settings):
+    """ Add worker-level loss options (e.g. [worker] ORCHESTRATOR) that the model's oasislmf.json leaves unset
+    """
+    if 'orchestrator' not in config and settings.getboolean('worker', 'ORCHESTRATOR', fallback=False):
+        return {**config, 'orchestrator': True}
+    return config
+
+
 def get_oasislmf_config_path(settings, model_id=None):
     """ Search for the oasislmf confiuration file
     """
