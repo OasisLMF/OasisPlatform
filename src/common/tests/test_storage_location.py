@@ -30,9 +30,9 @@ WORKER_PROBE = """
 import json
 from src.common.filestore.filestore import get_filestore
 from src.conf.iniconf import settings
-from src.model_execution_worker import distributed_tasks
+from src.model_execution_worker import v2_worker_tasks
 print(json.dumps({
-    'distributed_tasks': distributed_tasks.filestore.location,
+    'v2_worker_tasks': v2_worker_tasks.filestore.location,
     'get_filestore': get_filestore(settings).location,
 }))
 """
@@ -66,7 +66,7 @@ class StorageLocationFromEnv(TestCase):
             'default_storage': 'oasis/server',
         })
         self.assertEqual(run_probe(WORKER_PROBE, **env), {
-            'distributed_tasks': 'oasis/worker',
+            'v2_worker_tasks': 'oasis/worker',
             'get_filestore': 'oasis/worker',
         })
 
@@ -74,7 +74,7 @@ class StorageLocationFromEnv(TestCase):
         env = {'OASIS_AWS_LOCATION': 'oasis/files'}
 
         self.assertEqual(run_probe(SERVER_PROBE, **env)['default_storage'], 'oasis/files')
-        self.assertEqual(run_probe(WORKER_PROBE, **env)['distributed_tasks'], 'oasis/files')
+        self.assertEqual(run_probe(WORKER_PROBE, **env)['v2_worker_tasks'], 'oasis/files')
 
     def test_global_and_section_vars___section_var_wins(self):
         env = {
@@ -84,4 +84,4 @@ class StorageLocationFromEnv(TestCase):
         }
 
         self.assertEqual(run_probe(SERVER_PROBE, **env)['default_storage'], 'oasis/server')
-        self.assertEqual(run_probe(WORKER_PROBE, **env)['distributed_tasks'], 'oasis/worker')
+        self.assertEqual(run_probe(WORKER_PROBE, **env)['v2_worker_tasks'], 'oasis/worker')

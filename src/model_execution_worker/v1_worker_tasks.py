@@ -25,8 +25,8 @@ from ..common.filestore.filestore import get_archive_compression, get_filestore
 from ..conf import celeryconf_v1 as celery_conf
 from ..conf.iniconf import settings, settings_local
 
-from .celery_error_handler import OasisWorkerTask
-from .oasis_subprocess_runner import raise_if_cancelled
+from .runtime.celery_error_handler import OasisWorkerTask
+from .runtime.oasis_subprocess_runner import raise_if_cancelled
 from .utils import (
     LoggingTaskContext,
     log_params,

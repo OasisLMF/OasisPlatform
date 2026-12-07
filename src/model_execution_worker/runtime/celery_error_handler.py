@@ -4,7 +4,7 @@ from celery.exceptions import Ignore, WorkerLostError, MaxRetriesExceededError, 
 from celery.signals import task_revoked
 
 from .oasis_subprocess_runner import is_cancelled, raise_if_cancelled
-from .utils import (
+from ..utils import (
     notify_api_status_v1,
     notify_api_status_v2,
     notify_subtask_status_v2,
