@@ -80,22 +80,16 @@ def create_changelog(repo_data, format_markdown=False):
     return [l + "\n" for l in changelog_lines]
 
 
-def release_plat_header(tag_platform, tag_oasislmf, tag_ods, tag_oasisui):
+def release_plat_header(tag_platform, tag_oasislmf, tag_ods):
     """Build the Docker images / components header for OasisPlatform release notes."""
-    t_plat, t_lmf, t_ods, t_ui = tag_platform, tag_oasislmf, tag_ods, tag_oasisui
+    t_plat, t_lmf, t_ods = tag_platform, tag_oasislmf, tag_ods
     return [
         '## Docker Images (Platform)\n',
         f'* [coreoasis/api_server:{t_plat}](https://hub.docker.com/r/coreoasis/api_server/tags?name={t_plat})\n',
         f'* [coreoasis/model_worker:{t_plat}](https://hub.docker.com/r/coreoasis/model_worker/tags?name={t_plat})\n',
-        f'* [coreoasis/model_worker:{t_plat}-debian](https://hub.docker.com/r/coreoasis/model_worker/tags?name={t_plat}-debian)\n',
-        f'* [coreoasis/piwind_worker:{t_plat}](https://hub.docker.com/r/coreoasis/piwind_worker/tags?name={t_plat})\n',
-        '## Docker Images (User Interface)\n',
-        f'* [coreoasis/oasisui_app:{t_ui}](https://hub.docker.com/r/coreoasis/oasisui_app/tags?name={t_ui})\n',
-        f'* [coreoasis/oasisui_proxy:{t_ui}](https://hub.docker.com/r/coreoasis/oasisui_proxy/tags?name={t_ui})\n',
         '## Components\n',
         f'* [oasislmf {t_lmf}](https://github.com/OasisLMF/OasisLMF/releases/tag/{t_lmf})\n',
         f'* [ods-tools {t_ods}](https://github.com/OasisLMF/ODS_Tools/releases/tag/{t_ods})\n',
-        f'* [Oasis UI {t_ui}](https://github.com/OasisLMF/OasisUI/releases/tag/{t_ui})\n',
         '\n',
     ]
 
@@ -486,7 +480,6 @@ def build_release_platform(platform_repo_path, platform_from_tag, platform_to_ta
     lmf_to = lmf_to_tag or builder.get_tag('OasisLMF', idx=0)
     ods_from = ods_from_tag or builder.get_tag('ODS_Tools', idx=1)
     ods_to = ods_to_tag or builder.get_tag('ODS_Tools', idx=0)
-    ui_to = builder.get_tag('OasisUI', idx=0)
 
     plat_data = builder.load_data('OasisPlatform', local_path=platform_repo_path, tag_from=plat_from, tag_to=plat_to)
     lmf_data = builder.load_data('OasisLMF', local_path=lmf_repo_path, tag_from=lmf_from, tag_to=lmf_to)
@@ -494,7 +487,7 @@ def build_release_platform(platform_repo_path, platform_from_tag, platform_to_ta
 
     title_line = f'Oasis Release v{plat_to} \n'
     release_notes_data = [title_line, (len(title_line) - 1) * '=' + '\n', '\n']
-    release_notes_data += release_plat_header(plat_to, lmf_to, ods_to, ui_to)
+    release_notes_data += release_plat_header(plat_to, lmf_to, ods_to)
 
     release_notes_data += ["# Changelogs \n", "\n"]
     for data in (plat_data, lmf_data, ods_data):

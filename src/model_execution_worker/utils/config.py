@@ -90,6 +90,21 @@ def get_model_settings(settings):
     return settings_data
 
 
+def config_add_model_settings(config, settings):
+    """ Point oasislmf at the worker's model settings file ('MODEL_SETTINGS_FILE')
+        when the model's 'oasislmf.json' doesn't set 'model_settings_json' itself.
+
+        Without it, oasislmf runs without the model's settings (e.g. 'model_default_samples'),
+        even though the worker registered them with the API.
+    """
+    if config.get('model_settings_json'):
+        return config
+    settings_fp = settings.get('worker', 'MODEL_SETTINGS_FILE', fallback=None)
+    if settings_fp and os.path.isfile(settings_fp):
+        return {**config, 'model_settings_json': settings_fp}
+    return config
+
+
 def get_oed_version():
     try:
         from ods_tools.oed.oed_schema import OedSchema

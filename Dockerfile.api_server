@@ -19,9 +19,13 @@ RUN pip install --user --no-warn-script-location -r ./requirements-server.txt
 
 # Install ODS-Tools from git branch (Optional) 'docker build --build-arg ods_tools_branch=develop'
 ARG ods_tools_branch
-RUN if [ ! -z "$ods_tools_branch" ] ; then \
+# An optional 'github_token' build secret authenticates ODS_Tools' GitHub API calls (avoids rate limits)
+#   'docker build --secret id=github_token,env=GITHUB_TOKEN ...'
+RUN --mount=type=secret,id=github_token \
+  if [ ! -z "$ods_tools_branch" ] ; then \
     apk add --no-cache git; \
     pip uninstall ods-tools -y; \
+    if [ -s /run/secrets/github_token ]; then export GITHUB_TOKEN="$(cat /run/secrets/github_token)"; fi; \
     pip install --user --no-warn-script-location -v "ods-tools @ git+https://git@github.com/OasisLMF/ODS_Tools.git@${ods_tools_branch}"; \
   fi
 

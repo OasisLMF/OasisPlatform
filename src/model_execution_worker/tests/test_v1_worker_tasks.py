@@ -146,6 +146,54 @@ class StartAnalysis(TestCase):
                     self.assertEqual(called_args.get('analysis_settings.json', None), params.get('analysis_settings.json'))
                     tarfile.assert_called_once_with(mock.ANY, os.path.join(run_dir, 'output'), 'output', compression='gz')
 
+    def test_worker_model_storage_is_set___oasislmf_json_config_is_kept(self):
+        with TemporaryDirectory() as media_root, \
+                TemporaryDirectory() as model_data_dir, \
+                TemporaryDirectory() as run_dir, \
+                TemporaryDirectory() as log_dir, \
+                TemporaryDirectory() as work_dir:
+            with SettingsPatcher(
+                    MODEL_SUPPLIER_ID='supplier',
+                    MODEL_ID='model',
+                    MODEL_VERSION_ID='version',
+                    MEDIA_ROOT=media_root,
+                    MODEL_DATA_DIRECTORY=model_data_dir,
+                    WORKING_DIRECTORY=work_dir,):
+                self.create_tar(str(Path(media_root, 'location.tar')))
+                Path(run_dir, 'output').mkdir(parents=True)
+                log_file = Path(log_dir, 'log-file.log').touch()
+
+                with open(Path(media_root, 'analysis_settings.json'), 'w') as f:
+                    json.dump({"model_settings": {}, "model_name_id": "PiWind", "model_supplier_id": "OasisLMF",
+                               "gul_output": True, "gul_summaries": [{"id": 1}]}, f)
+
+                with open(Path(model_data_dir, 'oasislmf.json'), 'w') as f:
+                    json.dump({"model_data_dir": model_data_dir}, f)
+
+                storage_config = {"storage_class": "oasis_data_manager.filestore.backends.local.LocalStorage", "options": {}}
+                model_storage = Mock(to_config=Mock(return_value=storage_config))
+
+                @contextmanager
+                def fake_run_dir(*args, **kwargs):
+                    yield run_dir
+
+                with patch('oasislmf.manager.OasisManager.generate_oasis_losses', Mock(return_value='mocked result')) as cmd_mock, \
+                        patch('src.model_execution_worker.v1_worker_tasks.get_worker_versions', Mock(return_value='')), \
+                        patch('oasis_data_manager.filestore.backends.base.BaseStorage.compress'), \
+                        patch('src.model_execution_worker.v1_worker_tasks.TASK_LOG_DIR', log_dir), \
+                        patch('src.model_execution_worker.v1_worker_tasks.model_storage', model_storage), \
+                        patch('src.model_execution_worker.v1_worker_tasks.TemporaryDir', fake_run_dir):
+
+                    start_analysis('analysis_settings.json', 'location.tar', log_filename=log_file, analysis_pk=1)
+
+                    called_args = cmd_mock.call_args.kwargs
+                    # oasislmf.json values survive alongside the worker's model storage
+                    self.assertEqual(called_args.get("model_data_dir"), model_data_dir)
+                    model_storage_json = os.path.join(run_dir, 'model_storage.json')
+                    self.assertEqual(called_args.get('model_storage_json'), model_storage_json)
+                    with open(model_storage_json) as f:
+                        self.assertEqual(json.load(f), storage_config)
+
 
 class StartAnalysisTask(TestCase):
     @given(pk=integers(), location=text(), analysis_settings_path=text())

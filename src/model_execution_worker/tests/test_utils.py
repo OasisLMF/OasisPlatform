@@ -5,7 +5,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from unittest import TestCase
 
-from src.model_execution_worker.utils import LoggingTaskContext, extract_tar_once, get_lookup_success_file
+import configparser
+
+from src.model_execution_worker.utils import LoggingTaskContext, config_add_model_settings, extract_tar_once, get_lookup_success_file
 
 
 def _free_log_path():
@@ -272,3 +274,46 @@ class ExtractTarOnce(TestCase):
             extract_tar_once(FakeFilestore(), 'ref', dst)
             self.assertFalse(Path(dst, 'static', 'stale.bin').exists())
             self.assertTrue(Path(dst, 'static', 'footprint.bin').exists())
+
+
+class ConfigAddModelSettings(TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.settings_file = os.path.join(self.tmp.name, 'model_settings.json')
+        Path(self.settings_file).write_text('{"model_default_samples": 10}')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _settings(self, model_settings_file=None):
+        settings = configparser.ConfigParser()
+        settings.add_section('worker')
+        if model_settings_file is not None:
+            settings.set('worker', 'MODEL_SETTINGS_FILE', model_settings_file)
+        return settings
+
+    def test_not_in_config___worker_settings_file_is_added(self):
+        config = {'model_data_dir': 'model_data'}
+
+        result = config_add_model_settings(config, self._settings(self.settings_file))
+
+        self.assertEqual(result, {'model_data_dir': 'model_data', 'model_settings_json': self.settings_file})
+        self.assertNotIn('model_settings_json', config)
+
+    def test_set_in_config___config_value_is_kept(self):
+        config = {'model_settings_json': 'meta-data/model_settings.json'}
+
+        result = config_add_model_settings(config, self._settings(self.settings_file))
+
+        self.assertEqual(result, {'model_settings_json': 'meta-data/model_settings.json'})
+
+    def test_worker_settings_file_missing___config_is_unchanged(self):
+        config = {'model_data_dir': 'model_data'}
+        missing = os.path.join(self.tmp.name, 'missing.json')
+
+        self.assertEqual(config_add_model_settings(config, self._settings(missing)), config)
+
+    def test_worker_settings_file_not_set___config_is_unchanged(self):
+        config = {'model_data_dir': 'model_data'}
+
+        self.assertEqual(config_add_model_settings(config, self._settings()), config)
