@@ -220,11 +220,35 @@ These options define file locations within the worker container for models, conf
    :header: "Option Name", "Type", "Default", "Description"
    :widths: 20, 10, 15, 55
 
-   "MODEL_SETTINGS_FILE", "String", "/home/worker/model/meta-data/model_settings.json", "The absolute path to the model_settings.json meta file, containing model-specific configuration."
+   "MODEL_SETTINGS_FILE", "String", "/home/worker/model/meta-data/model_settings.json", "The absolute path to the model_settings.json meta file, containing model-specific configuration. Used only when the model's oasislmf.json does not set ``model_settings_json``, see :ref:`model-settings-file-resolution`."
    "OASISLMF_CONFIG", "String", "/home/worker/model/oasislmf.json", "The absolute path to the oasislmf.json configuration file, used by the OASIS LMF library."
    "MODEL_DATA_DIRECTORY", "String", "/home/worker/model", "The absolute path to the directory containing model data."
    "BASE_RUN_DIR", "String", "/tmp/run", "The base directory where temporary run files and results are stored during task execution."
    "TASK_LOG_DIR", "String", "/var/log/oasis/tasks", "The directory where specific logs for individual tasks executed by the worker are stored."
+
+.. _model-settings-file-resolution:
+
+Model Settings File Resolution
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The worker registers a ``model_settings.json`` file with the API when it connects, and passes the same file to oasislmf (as ``model_settings_json``) for every input generation and loss run. Registration and runs always use the same file, chosen in this order:
+
+1. The **model_settings_json** value in the model's oasislmf.json, if it is set. A relative path is resolved against the directory containing that oasislmf.json; an absolute path is used as is. This takes priority even if the file does not exist: there is no fallback to ``MODEL_SETTINGS_FILE``, no settings are registered with the API, and runs fail when oasislmf tries to load the file.
+2. **MODEL_SETTINGS_FILE** (``OASIS_MODEL_SETTINGS_FILE`` or conf.ini, default ``/home/worker/model/meta-data/model_settings.json``), if oasislmf.json does not set ``model_settings_json`` and the file exists.
+3. **No model settings.** Nothing is registered with the API and oasislmf runs without a settings file. Runs then fail unless the analysis settings set ``number_of_samples``.
+
+The oasislmf.json used in step 1 is the first of these that exists:
+
+1. **OASISLMF_CONFIG** (``OASIS_OASISLMF_CONFIG``).
+2. ``<MODEL_DATA_DIRECTORY>/<model id>-oasislmf.json``. In v2 mode, registration uses ``MODEL_VERSION_ID`` as the model id and runs use ``MODEL_ID``; v1 mode skips this step.
+3. ``<MODEL_DATA_DIRECTORY>/oasislmf.json``.
+4. ``/var/oasis/oasislmf.json`` (legacy model mount).
+
+If none exists, a warning is logged and step 1 of the model settings order is skipped.
+
+.. note::
+
+   oasislmf applies more than default values from this file: ``model_default_samples``, ``data_settings`` (for example ``damage_group_fields``, ``hazard_group_fields`` and ``supported_oed_versions``), ``correlation_settings`` and the settings schema validation all take effect. Models whose oasislmf.json does not set ``model_settings_json`` used to run without the file, so their losses can change once it is picked up from MODEL_SETTINGS_FILE. Set ``model_settings_json`` in oasislmf.json to control which file is used.
 
 Debug Options
 ^^^^^^^^^^^^^

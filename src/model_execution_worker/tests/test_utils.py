@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import threading
@@ -7,7 +8,14 @@ from unittest import TestCase
 
 import configparser
 
-from src.model_execution_worker.utils import LoggingTaskContext, config_add_model_settings, extract_tar_once, get_lookup_success_file
+from src.model_execution_worker.utils import (
+    LoggingTaskContext,
+    config_add_model_settings,
+    extract_tar_once,
+    get_lookup_success_file,
+    get_model_settings,
+    get_model_settings_path,
+)
 
 
 def _free_log_path():
@@ -276,44 +284,140 @@ class ExtractTarOnce(TestCase):
             self.assertTrue(Path(dst, 'static', 'footprint.bin').exists())
 
 
-class ConfigAddModelSettings(TestCase):
+class _ModelSettingsTestCase(TestCase):
+    """ Model dir with 'oasislmf.json' and two settings files:
+        - meta-data/model_settings.json  (referenced from oasislmf.json)
+        - worker_settings.json            (the worker's MODEL_SETTINGS_FILE)
+    """
     def setUp(self):
         self.tmp = TemporaryDirectory()
-        self.settings_file = os.path.join(self.tmp.name, 'model_settings.json')
-        Path(self.settings_file).write_text('{"model_default_samples": 10}')
+        self.model_dir = self.tmp.name
+        self.config_path = os.path.join(self.model_dir, 'oasislmf.json')
+        self.config_settings_file = os.path.join(self.model_dir, 'meta-data', 'model_settings.json')
+        Path(self.config_settings_file).parent.mkdir()
+        Path(self.config_settings_file).write_text('{"source": "oasislmf.json"}')
+        self.worker_settings_file = os.path.join(self.model_dir, 'worker_settings.json')
+        Path(self.worker_settings_file).write_text('{"source": "MODEL_SETTINGS_FILE"}')
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _settings(self, model_settings_file=None):
+    def _settings(self, model_settings_file=None, oasislmf_config=None):
         settings = configparser.ConfigParser()
         settings.add_section('worker')
+        settings.set('worker', 'model_data_directory', self.model_dir)
         if model_settings_file is not None:
             settings.set('worker', 'MODEL_SETTINGS_FILE', model_settings_file)
+        if oasislmf_config is not None:
+            settings.set('worker', 'oasislmf_config', oasislmf_config)
         return settings
 
+    def _write_config(self, config):
+        Path(self.config_path).write_text(json.dumps(config))
+
+
+class GetModelSettingsPath(_ModelSettingsTestCase):
+    def test_relative_config_path___resolved_against_config_dir(self):
+        config = {'model_settings_json': 'meta-data/model_settings.json'}
+
+        result = get_model_settings_path(self._settings(self.worker_settings_file), config, self.config_path)
+
+        self.assertEqual(result, self.config_settings_file)
+
+    def test_absolute_config_path___used_as_is(self):
+        config = {'model_settings_json': self.config_settings_file}
+
+        result = get_model_settings_path(self._settings(self.worker_settings_file), config, '/somewhere/else/oasislmf.json')
+
+        self.assertEqual(result, self.config_settings_file)
+
+    def test_config_path_set_but_missing___still_returned_over_worker_file(self):
+        config = {'model_settings_json': 'missing.json'}
+
+        result = get_model_settings_path(self._settings(self.worker_settings_file), config, self.config_path)
+
+        self.assertEqual(result, os.path.join(self.model_dir, 'missing.json'))
+
+    def test_not_in_config___worker_file_used(self):
+        result = get_model_settings_path(self._settings(self.worker_settings_file), {}, self.config_path)
+
+        self.assertEqual(result, self.worker_settings_file)
+
+    def test_not_in_config_and_worker_file_missing___none(self):
+        missing = os.path.join(self.model_dir, 'missing.json')
+
+        self.assertIsNone(get_model_settings_path(self._settings(missing), {}, self.config_path))
+
+    def test_not_in_config_and_worker_file_not_set___none(self):
+        self.assertIsNone(get_model_settings_path(self._settings(), None, self.config_path))
+
+
+class ConfigAddModelSettings(_ModelSettingsTestCase):
     def test_not_in_config___worker_settings_file_is_added(self):
         config = {'model_data_dir': 'model_data'}
 
-        result = config_add_model_settings(config, self._settings(self.settings_file))
+        result = config_add_model_settings(config, self._settings(self.worker_settings_file), self.config_path)
 
-        self.assertEqual(result, {'model_data_dir': 'model_data', 'model_settings_json': self.settings_file})
+        self.assertEqual(result, {'model_data_dir': 'model_data', 'model_settings_json': self.worker_settings_file})
         self.assertNotIn('model_settings_json', config)
 
-    def test_set_in_config___config_value_is_kept(self):
+    def test_set_in_config___config_value_is_resolved_and_kept(self):
         config = {'model_settings_json': 'meta-data/model_settings.json'}
 
-        result = config_add_model_settings(config, self._settings(self.settings_file))
+        result = config_add_model_settings(config, self._settings(self.worker_settings_file), self.config_path)
 
-        self.assertEqual(result, {'model_settings_json': 'meta-data/model_settings.json'})
+        self.assertEqual(result, {'model_settings_json': self.config_settings_file})
 
     def test_worker_settings_file_missing___config_is_unchanged(self):
         config = {'model_data_dir': 'model_data'}
-        missing = os.path.join(self.tmp.name, 'missing.json')
+        missing = os.path.join(self.model_dir, 'missing.json')
 
-        self.assertEqual(config_add_model_settings(config, self._settings(missing)), config)
+        self.assertEqual(config_add_model_settings(config, self._settings(missing), self.config_path), config)
 
     def test_worker_settings_file_not_set___config_is_unchanged(self):
         config = {'model_data_dir': 'model_data'}
 
-        self.assertEqual(config_add_model_settings(config, self._settings()), config)
+        self.assertEqual(config_add_model_settings(config, self._settings(), self.config_path), config)
+
+
+class GetModelSettings(_ModelSettingsTestCase):
+    def test_config_sets_model_settings_json___registers_that_file(self):
+        self._write_config({'model_settings_json': 'meta-data/model_settings.json'})
+
+        result = get_model_settings(self._settings(self.worker_settings_file))
+
+        self.assertEqual(result, {'source': 'oasislmf.json'})
+
+    def test_model_specific_config___registers_its_file(self):
+        Path(self.model_dir, 'v1-oasislmf.json').write_text(json.dumps({'model_settings_json': 'meta-data/model_settings.json'}))
+
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file), 'v1'), {'source': 'oasislmf.json'})
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file), 'other'), {'source': 'MODEL_SETTINGS_FILE'})
+
+    def test_config_without_model_settings_json___registers_worker_file(self):
+        self._write_config({'model_data_dir': 'model_data'})
+
+        result = get_model_settings(self._settings(self.worker_settings_file))
+
+        self.assertEqual(result, {'source': 'MODEL_SETTINGS_FILE'})
+
+    def test_no_config_file___registers_worker_file(self):
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), {'source': 'MODEL_SETTINGS_FILE'})
+
+    def test_invalid_config_file___registers_worker_file(self):
+        Path(self.config_path).write_text('{not json')
+
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), {'source': 'MODEL_SETTINGS_FILE'})
+
+    def test_config_points_at_missing_file___none(self):
+        self._write_config({'model_settings_json': 'missing.json'})
+
+        self.assertIsNone(get_model_settings(self._settings(self.worker_settings_file)))
+
+    def test_registered_and_run_settings_match(self):
+        self._write_config({'model_settings_json': 'meta-data/model_settings.json'})
+        settings = self._settings(self.worker_settings_file)
+
+        run_config = config_add_model_settings(json.loads(Path(self.config_path).read_text()), settings, self.config_path)
+
+        self.assertEqual(json.loads(Path(run_config['model_settings_json']).read_text()), get_model_settings(settings))
