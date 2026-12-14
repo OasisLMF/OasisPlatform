@@ -289,6 +289,7 @@ class _ModelSettingsTestCase(TestCase):
         - meta-data/model_settings.json  (referenced from oasislmf.json)
         - worker_settings.json            (the worker's MODEL_SETTINGS_FILE)
     """
+
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.model_dir = self.tmp.name
