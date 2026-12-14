@@ -13,7 +13,10 @@ from rest_framework.reverse import reverse
 from rest_framework.exceptions import ValidationError
 from celery import chain
 
-from ..files.models import RelatedFile, delete_related_files, related_file_row_count
+from ..files.models import (
+    RelatedFile, delete_related_files, related_file_row_count, remote_object_key, remote_storage_is_shared,
+)
+from ..permissions.group_auth import resolve_user
 from src.server.oasisapi.celery_app_v2 import v2 as celery_app_v2
 from .v2_api.tasks import record_exposure_output, record_validation_output, record_transform_output
 
@@ -250,9 +253,9 @@ class Portfolio(TimeStampedModel):
 
     def exposure_transform(self, request):
         transform = self.exposure_transform_signature()
-        transform_output = record_transform_output.s(self.pk, request.user.pk, request.data['file_type'])
+        transform_output = record_transform_output.s(self.pk, resolve_user(request.user).pk, request.data['file_type'])
         validate = self.run_oed_validation_signature()
-        validate_output = record_validation_output.s(self.pk, request.user.pk)
+        validate_output = record_validation_output.s(self.pk, resolve_user(request.user).pk)
         task = chain(transform, transform_output, validate, validate_output)
 
         self.exposure_transform_status = self.exposure_transform_status_choices.STARTED
@@ -263,14 +266,17 @@ class Portfolio(TimeStampedModel):
 
 def get_path_or_url(file):
     """
-    Remote storage backends (S3, Azure, GCS) don't support absolute paths and
-    raise NotImplementedError from Storage.path(), so fall back to the URL.
+    Local storage returns the absolute path. Remote storage backends (S3, Azure, GCS)
+    raise NotImplementedError from Storage.path(): with a shared bucket / container the
+    object key is returned for the worker's filestore to fetch, otherwise the URL.
     """
     file = getattr(file, 'file', None)
     if file:
         try:
             return file.path
         except NotImplementedError:
+            if remote_storage_is_shared():
+                return remote_object_key(file)
             return file.url
     return None
 

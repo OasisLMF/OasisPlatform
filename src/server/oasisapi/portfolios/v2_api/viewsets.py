@@ -264,7 +264,7 @@ class PortfolioViewSet(VerifyGroupAccessModelViewSet):
         instance = self.get_object()
 
         if method == 'post':
-            instance.run_oed_validation(user_pk=request.user.pk)
+            instance.run_oed_validation(user_pk=resolve_user(request.user).pk)
 
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
@@ -286,7 +286,7 @@ class PortfolioViewSet(VerifyGroupAccessModelViewSet):
         if method == 'get':
             return handle_related_file(self.get_object(), 'exposure_run_file', request, ['text/csv'])
 
-        instance.exposure_run(request.data.get('params'), request.user.pk)
+        instance.exposure_run(request.data.get('params'), resolve_user(request.user).pk)
         return Response({"message": "in queue"})
 
     @extend_schema(request=ExposureTransformSerializer)

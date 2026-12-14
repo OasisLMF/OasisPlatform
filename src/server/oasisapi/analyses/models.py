@@ -122,7 +122,7 @@ class AnalysisQuerySet(models.QuerySet):
                                                    args=(analysis_input_files, analysis_output_files, request.data['config']),
                                                    immutable=True)
 
-        record_combine_task = record_combine_output.s(combine_analysis.pk, request.user.pk)
+        record_combine_task = record_combine_output.s(combine_analysis.pk, resolve_user(request.user).pk)
         task = (combine_run_task | record_combine_task)
         res = task.apply_async(queue='oasis-internal-worker', priority=10)
 

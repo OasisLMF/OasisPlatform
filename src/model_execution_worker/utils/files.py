@@ -8,6 +8,8 @@ import requests
 from pathlib2 import Path
 
 from ...common.data import ORIGINAL_FILENAME, STORED_FILENAME
+from ...common.filestore.filestore import get_filestore
+from ...conf.iniconf import settings
 
 
 class TemporaryDir(object):
@@ -129,19 +131,31 @@ def prepare_complex_model_file_inputs(complex_model_files, run_directory, filest
         shutil.move(fpath, os.path.join(run_directory, orig_fn))
 
 
+def _remote_storage_configured():
+    """ True when the worker's STORAGE_TYPE is a remote object store (S3, Azure, ...), not local / shared-fs """
+    return settings.get('worker', 'STORAGE_TYPE', fallback='shared-fs').lower() not in ('local-fs', 'shared-fs')
+
+
 def copy_or_download(source, destination):
     """
     Gets files needed into the storage they need to be in.
 
-    Local storage backends hand back a filesystem path, which is copied directly.
-    Remote backends (S3, Azure, GCS, ...) hand back a pre-authenticated HTTP(S) URL
-    (e.g. an S3 presigned URL or Azure SAS URL), which is fetched with a plain GET
-    rather than a backend-specific SDK call.
+    The server hands back one of:
+      - an HTTP(S) URL (remote storage without a shared bucket / container, e.g. an
+        S3 presigned URL or Azure SAS URL), fetched with a plain GET;
+      - a filesystem path (local / shared-fs storage), copied directly;
+      - an object key (remote storage with a shared bucket / container), fetched
+        through the worker's filestore with the worker's own credentials.
     """
     if not source:
         return
     if not source.startswith("http"):
-        shutil.copy2(source, destination)
+        if _remote_storage_configured() and not os.path.isfile(source):
+            get_filestore(settings).get(source, destination, required=True)
+        else:
+            # Local / shared-fs storage: a missing path (e.g. unmounted shared FS)
+            # fails here with FileNotFoundError rather than in the filestore
+            shutil.copy2(source, destination)
         return
     with requests.get(source, stream=True) as response:
         response.raise_for_status()
