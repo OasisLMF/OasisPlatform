@@ -42,10 +42,15 @@ def config_strip_default_exposure(config):
     return {k: v for k, v in config.items() if k not in exclude_list}
 
 
-def get_oasislmf_config_path(settings, model_id=None):
-    """ Search for the oasislmf confiuration file
+def get_oasislmf_config_path(settings):
+    """ Search for the oasislmf configuration file, in order:
+
+        1. The worker's 'oasislmf_config' setting ('OASIS_OASISLMF_CONFIG'), if the file exists
+        2. '<model_data_directory>/oasislmf.json'
+        3. '/var/oasis/oasislmf.json' (legacy model mount)
+
+        If none exists, a warning is logged and the path from step 2 is returned.
     """
-    conf_path = None
     model_root = settings.get('worker', 'model_data_directory', fallback='/home/worker/model')
 
     # 1: Explicit location
@@ -53,41 +58,113 @@ def get_oasislmf_config_path(settings, model_id=None):
     if conf_path.is_file():
         return str(conf_path)
 
-    # 2: try 'model specific conf'
-    if model_id:
-        conf_path = Path(model_root, '{}-oasislmf.json'.format(model_id))
-        if conf_path.is_file():
-            return str(conf_path)
-
-    # 3: Try generic model conf
+    # 2: Try generic model conf
     conf_path = Path(model_root, 'oasislmf.json')
     if conf_path.is_file():
         return str(conf_path)
 
-    # 4: check compatibility look for older model mount
+    # 3: check compatibility look for older model mount
     conf_path = Path('/var/oasis', 'oasislmf.json')
     if conf_path.is_file():
         return str(conf_path)
 
-    # 5: warn and return fallback
+    # 4: warn and return fallback
     logging.warning("WARNING: 'oasislmf.json' Configuration file not found")
     return str(Path(model_root, 'oasislmf.json'))
 
 
-def get_model_settings(settings):
-    """ Read the settings file from the path OASIS_MODEL_SETTINGS
-        returning the contents as a python dicself.t (none if not found)
-    """
-    settings_data = None
-    settings_fp = settings.get('worker', 'MODEL_SETTINGS_FILE', fallback=None)
-    try:
-        if os.path.isfile(settings_fp):
-            with open(settings_fp) as f:
-                settings_data = json.load(f)
-    except Exception as e:
-        logging.error("Failed to load Model settings: {}".format(e))
+def get_model_settings_path(settings, config=None, config_path=''):
+    """ Resolve the model settings file. The worker registers this file with the API and
+        passes it to oasislmf as 'model_settings_json', so both always use the same file.
 
-    return settings_data
+        Order of precedence:
+
+        1. 'model_settings_json' in the model's 'oasislmf.json' ('config'), if set (strict).
+           A relative path is resolved against the directory of 'config_path'; an absolute
+           path is used as is. The file is not checked here: if it is missing or invalid,
+           registration sends no settings and oasislmf fails the run, as it did before.
+           There is no fallback to step 2.
+        2. The worker's 'MODEL_SETTINGS_FILE' setting ('OASIS_MODEL_SETTINGS_FILE' or
+           conf.ini, default '/home/worker/model/meta-data/model_settings.json'), if the
+           file exists and passes ods_tools model settings validation (fallback). If it
+           fails validation a warning is logged and it is skipped, so the model runs
+           without settings, as it did before oasislmf was given this file.
+        3. None: no settings are registered and oasislmf runs without a settings file.
+
+        'config_path' is the 'oasislmf.json' found by 'get_oasislmf_config_path', which
+        checks, in order:
+
+        1. The worker's 'oasislmf_config' setting ('OASIS_OASISLMF_CONFIG'), if the file exists.
+        2. '<model_data_directory>/oasislmf.json' ('model_data_directory' defaults to
+           '/home/worker/model').
+        3. '/var/oasis/oasislmf.json' (legacy model mount).
+        4. Not found: a warning is logged and step 1 above is skipped.
+
+        Args:
+            settings: worker settings (configparser-like, with a 'worker' section)
+            config (dict): the loaded 'oasislmf.json' contents, or None
+            config_path (str): path 'config' was loaded from
+
+        Returns:
+            str or None: path to the model settings file
+    """
+    config_fp = (config or {}).get('model_settings_json')
+    if config_fp:
+        return os.path.abspath(os.path.join(os.path.dirname(config_path), config_fp))
+    settings_fp = settings.get('worker', 'MODEL_SETTINGS_FILE', fallback=None)
+    if settings_fp and os.path.isfile(settings_fp) and _model_settings_valid(settings_fp):
+        return settings_fp
+    return None
+
+
+def _model_settings_valid(settings_fp):
+    """ Validate a model settings file with the ods_tools version oasislmf uses.
+        Logs a warning with the validation errors and returns False if it fails.
+    """
+    from ods_tools.oed import ModelSettingHandler
+    try:
+        ModelSettingHandler.make().load(settings_fp)
+        return True
+    except Exception as e:
+        logging.warning(
+            "MODEL_SETTINGS_FILE '{}' failed validation, it will not be registered or used "
+            "for runs (set 'model_settings_json' in oasislmf.json to require it): {}".format(settings_fp, e)
+        )
+        return False
+
+
+def get_model_settings(settings):
+    """ Load the model settings registered with the API, from the same file oasislmf
+        runs with (see 'get_model_settings_path'). Returns None if it can't be loaded.
+    """
+    config_path = get_oasislmf_config_path(settings)
+    config = {}
+    if os.path.isfile(config_path):
+        try:
+            with open(config_path) as f:
+                config = json.load(f)
+        except Exception as e:
+            logging.error("Failed to load oasislmf config '{}': {}".format(config_path, e))
+
+    settings_fp = get_model_settings_path(settings, config, config_path)
+    if not settings_fp:
+        return None
+    try:
+        with open(settings_fp) as f:
+            return json.load(f)
+    except Exception as e:
+        logging.error("Failed to load Model settings '{}': {}".format(settings_fp, e))
+    return None
+
+
+def config_add_model_settings(config, settings, config_path=''):
+    """ Set 'model_settings_json' in the oasislmf config to the file the worker registered
+        with the API (see 'get_model_settings_path'), so runs use the same model settings.
+    """
+    settings_fp = get_model_settings_path(settings, config, config_path)
+    if not settings_fp:
+        return config
+    return {**config, 'model_settings_json': settings_fp}
 
 
 def get_oed_version():

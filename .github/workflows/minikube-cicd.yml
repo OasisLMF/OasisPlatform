@@ -11,8 +11,8 @@ on:
         description: 'If set, pip install ods-tools branch [git ref]'
         required: false
         type: string
-      piwind_branch:
-        description: 'PiWind branch [git ref] (default=main)'
+      models_branch:
+        description: 'OasisModels branch for the PiWind model data and test inputs [git ref] (default=main)'
         required: false
         type: string
   workflow_dispatch:
@@ -25,8 +25,8 @@ on:
         description: 'If set, pip install ods-tools branch [git ref]'
         required: false
         type: string
-      piwind_branch:
-        description: 'PiWind branch [git ref] (default=main)'
+      models_branch:
+        description: 'OasisModels branch for the PiWind model data and test inputs [git ref] (default=main)'
         required: false
         type: string
 
@@ -34,26 +34,36 @@ jobs:
   minikube:
     runs-on: ubuntu-latest
     env:
-      OASIS_MODEL_DATA_DIR: /shared-fs/PIWIND
+      OASIS_MODEL_DATA_DIR: /tmp/piwind
       ACTIONS_STEP_DEBUG: true
       oasislmf_branch: ${{ github.event_name != 'workflow_dispatch' && 'main' ||  inputs.oasislmf_branch }}
       ods_branch: ${{ github.event_name != 'workflow_dispatch' && 'main' ||  inputs.ods_branch }}
-      piwind_branch: ${{ github.event_name != 'workflow_dispatch' && 'main' ||  inputs.piwind_branch }}
+      models_branch: ${{ inputs.models_branch || 'main' }}
 
     steps:
-      - name: Clone OasisPiWind model data
-        run: |
-          if [[ -z "${{ env.piwind_branch }}" ]]; then
-            git clone https://github.com/OasisLMF/OasisPiWind.git /tmp/piwind
-          else
-            git clone -b ${{ env.piwind_branch }} https://github.com/OasisLMF/OasisPiWind.git /tmp/piwind
-          fi
-
-      - name: Set OASIS_MODEL_DATA_DIR env
-        run: echo "OASIS_MODEL_DATA_DIR=/tmp/piwind" >> $GITHUB_ENV
-
       - name: Checkout repository
         uses: actions/checkout@v3
+
+      - name: Checkout OasisModels (PiWind)
+        uses: actions/checkout@v4
+        with:
+          repository: OasisLMF/OasisModels
+          ref: ${{ env.models_branch }}
+          path: oasis-models
+          sparse-checkout: PiWind
+
+      # Arrange the OasisModels PiWind files into the layout upload_piwind_model_data.sh expects.
+      # oasislmf.json uses absolute paths under /home/worker/model, the worker's model data mount.
+      - name: Stage PiWind model data
+        run: |
+          PIWIND=oasis-models/PiWind
+          mkdir -p $OASIS_MODEL_DATA_DIR/meta-data $OASIS_MODEL_DATA_DIR/tests
+          cp -r $PIWIND/model_data $PIWIND/keys_data $OASIS_MODEL_DATA_DIR/
+          cp $PIWIND/meta_data/model_settings.json $OASIS_MODEL_DATA_DIR/meta-data/
+          cp $PIWIND/docker/oasislmf.json $OASIS_MODEL_DATA_DIR/
+
+          # Test input: the first 10 locations of the PiWind test_1 portfolio
+          head -n 11 $PIWIND/tests/test_1/SourceLocOEDPiWind.csv > $OASIS_MODEL_DATA_DIR/tests/SourceLocOEDPiWind10.csv
 
       - name: Start Minikube
         uses: medyagh/setup-minikube@latest
@@ -72,12 +82,15 @@ jobs:
         run: |
           eval $(minikube docker-env)
 
-          docker build -f Dockerfile.api_server --build-arg ods_tools_branch=${{ env.ods_branch }} --build-arg oasislmf_branch=${{ env.oasislmf_branch }} -t coreoasis/api_server:dev .
-          docker build -f Dockerfile.model_worker --build-arg ods_tools_branch=${{ env.ods_branch }} --build-arg oasislmf_branch=${{ env.oasislmf_branch }} -t coreoasis/model_worker:dev .
+          docker build -f Dockerfile.api_server --secret id=github_token,env=GITHUB_TOKEN --build-arg ods_tools_branch=${{ env.ods_branch }} --build-arg oasislmf_branch=${{ env.oasislmf_branch }} -t coreoasis/api_server:dev .
+          docker build -f Dockerfile.model_worker --secret id=github_token,env=GITHUB_TOKEN --build-arg ods_tools_branch=${{ env.ods_branch }} --build-arg oasislmf_branch=${{ env.oasislmf_branch }} -t coreoasis/model_worker:dev .
 
           pushd kubernetes/worker-controller
               docker build -t coreoasis/worker_controller:dev .
           popd
+        env:
+          DOCKER_BUILDKIT: 1
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload PiWind model data
         run: |
@@ -117,11 +130,6 @@ jobs:
           fi
         working-directory: kubernetes/charts
 
-      - name: Checkout PiWind
-        uses: actions/checkout@v3
-        with:
-          repository: OasisLMF/OasisPiWind
-          ref: ${{ env.piwind_branch }}
       - name: Start Minikube Tunnel
         run: |
           nohup minikube tunnel > /dev/null 2>&1 &
@@ -270,7 +278,7 @@ jobs:
               --server-url 'http://ui.oasis.local/api' \
               --model-id 1 \
               -a test_settings.json \
-              -x tests/inputs/SourceLocOEDPiWind10.csv \
+              -x "$OASIS_MODEL_DATA_DIR/tests/SourceLocOEDPiWind10.csv" \
               -V
           } 2>&1 | tee logs.txt
           echo "exit_code=$?" >> "$GITHUB_ENV"

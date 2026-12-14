@@ -36,6 +36,7 @@ from .utils import (
     merge_dirs,
     prepare_complex_model_file_inputs,
     config_strip_default_exposure,
+    config_add_model_settings,
     copy_pre_analysis_extra_files,
     unwrap_task_args,
     notify_api_status_v2,
@@ -108,7 +109,7 @@ def register_worker(sender, **k):
     m_id = os.environ.get('OASIS_MODEL_VERSION_ID')
     m_settings = get_model_settings(settings)
     m_version = get_worker_versions()
-    m_conf = get_json(get_oasislmf_config_path(settings, m_id))
+    m_conf = get_json(get_oasislmf_config_path(settings))
     logger.info('register_worker: SUPPLIER_ID={}, MODEL_ID={}, VERSION_ID={}'.format(m_supplier, m_name, m_id))
     logger.info('versions: {}'.format(m_version))
     logger.info('settings: {}'.format(m_settings))
@@ -435,9 +436,8 @@ def prepare_input_generation_params(
     notify_api_status_v2(analysis_id, 'INPUTS_GENERATION_STARTED')
     update_all_tasks_ids(self.request)  # updates all the assigned task_ids
 
-    model_id = settings.get('worker', 'model_id')
-    config_path = get_oasislmf_config_path(settings, model_id)
-    config = config_strip_default_exposure(get_json(config_path))
+    config_path = get_oasislmf_config_path(settings)
+    config = config_add_model_settings(config_strip_default_exposure(get_json(config_path)), settings, config_path)
     lookup_params = {**config, **params}
 
     from oasislmf.manager import OasisManager
@@ -848,9 +848,8 @@ def prepare_losses_generation_params(
     notify_api_status_v2(analysis_id, 'RUN_STARTED')
     update_all_tasks_ids(self.request)  # updates all the assigned task_ids
 
-    model_id = settings.get('worker', 'model_id')
-    config_path = get_oasislmf_config_path(settings, model_id)
-    config = config_strip_default_exposure(get_json(config_path))
+    config_path = get_oasislmf_config_path(settings)
+    config = config_add_model_settings(config_strip_default_exposure(get_json(config_path)), settings, config_path)
     run_params = {**config, **params}
 
     from oasislmf.manager import OasisManager
