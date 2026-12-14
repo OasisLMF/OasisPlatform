@@ -85,11 +85,11 @@ SELECT_RUN_MODE=$(echo "$OASIS_RUN_MODE" | tr '[:upper:]' '[:lower:]')
 case "$SELECT_RUN_MODE" in
     "v1")
       API_VER=''
-      TASK_FILE='src.model_execution_worker.tasks'
+      TASK_FILE='src.model_execution_worker.v1_worker_tasks'
     ;;
     "v2")
       API_VER='-v2'
-      TASK_FILE='src.model_execution_worker.distributed_tasks'
+      TASK_FILE='src.model_execution_worker.v2_worker_tasks'
     ;;
     "server-internal")
       API_VER=''

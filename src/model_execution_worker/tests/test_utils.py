@@ -1,11 +1,12 @@
 import logging
 import os
 import threading
+from pathlib import Path
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from unittest import TestCase
 from unittest.mock import patch, MagicMock
 
-from src.model_execution_worker.utils import LoggingTaskContext, get_lookup_success_file, copy_or_download
+from src.model_execution_worker.utils import LoggingTaskContext, copy_or_download, extract_tar_once, get_lookup_success_file
 
 
 def _free_log_path():
@@ -221,8 +222,8 @@ class GetLookupSuccessFile(TestCase):
 
 class CopyOrDownload(TestCase):
     def test_no_source___nothing_done(self):
-        with patch('src.model_execution_worker.utils.get_filestore') as get_filestore, \
-                patch('src.model_execution_worker.utils.requests.get') as get:
+        with patch('src.model_execution_worker.utils.files.get_filestore') as get_filestore, \
+                patch('src.model_execution_worker.utils.files.requests.get') as get:
             copy_or_download(None, '/unused')
         get_filestore.assert_not_called()
         get.assert_not_called()
@@ -233,7 +234,7 @@ class CopyOrDownload(TestCase):
             dst = os.path.join(d, 'dst.csv')
             with open(src, 'w') as f:
                 f.write('a,b\n1,2\n')
-            with patch('src.model_execution_worker.utils.get_filestore') as get_filestore:
+            with patch('src.model_execution_worker.utils.files.get_filestore') as get_filestore:
                 copy_or_download(src, dst)
             get_filestore.assert_not_called()
             with open(dst) as f:
@@ -241,17 +242,17 @@ class CopyOrDownload(TestCase):
 
     def test_local_storage_missing_path___file_not_found_raised(self):
         with TemporaryDirectory() as d:
-            with patch('src.model_execution_worker.utils._remote_storage_configured', return_value=False), \
-                    patch('src.model_execution_worker.utils.get_filestore') as get_filestore:
+            with patch('src.model_execution_worker.utils.files._remote_storage_configured', return_value=False), \
+                    patch('src.model_execution_worker.utils.files.get_filestore') as get_filestore:
                 with self.assertRaises(FileNotFoundError):
                     copy_or_download(os.path.join(d, 'missing.csv'), os.path.join(d, 'dst.csv'))
             get_filestore.assert_not_called()
 
     def test_object_key___fetched_through_filestore(self):
         filestore = MagicMock()
-        with patch('src.model_execution_worker.utils._remote_storage_configured', return_value=True), \
-                patch('src.model_execution_worker.utils.get_filestore', return_value=filestore), \
-                patch('src.model_execution_worker.utils.requests.get') as get:
+        with patch('src.model_execution_worker.utils.files._remote_storage_configured', return_value=True), \
+                patch('src.model_execution_worker.utils.files.get_filestore', return_value=filestore), \
+                patch('src.model_execution_worker.utils.files.requests.get') as get:
             copy_or_download('oasis/files/abc123.csv', '/tmp/run/location.csv')
         filestore.get.assert_called_once_with('oasis/files/abc123.csv', '/tmp/run/location.csv', required=True)
         get.assert_not_called()
@@ -262,11 +263,66 @@ class CopyOrDownload(TestCase):
         response.__enter__.return_value = response
         with TemporaryDirectory() as d:
             dst = os.path.join(d, 'dst.csv')
-            with patch('src.model_execution_worker.utils.get_filestore') as get_filestore, \
-                    patch('src.model_execution_worker.utils.requests.get', return_value=response) as get:
+            with patch('src.model_execution_worker.utils.files.get_filestore') as get_filestore, \
+                    patch('src.model_execution_worker.utils.files.requests.get', return_value=response) as get:
                 copy_or_download('https://bucket.s3.amazonaws.com/abc123.csv?X-Amz-Signature=x', dst)
             get.assert_called_once()
             get_filestore.assert_not_called()
             response.raise_for_status.assert_called_once()
             with open(dst, 'rb') as f:
                 self.assertEqual(f.read(), b'a,b\n1,2\n')
+
+
+class FakeFilestore:
+    """Writes some files into target_dir, then optionally fails part way."""
+
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = 0
+
+    def extract(self, reference, target_dir, storage_subdir=''):
+        self.calls += 1
+        Path(target_dir, 'static').mkdir(parents=True)
+        Path(target_dir, 'static', 'first.bin').write_text(reference)
+        if self.fail:
+            raise RuntimeError('extraction failed part way')
+        Path(target_dir, 'static', 'footprint.bin').write_text(reference)
+
+
+class ExtractTarOnce(TestCase):
+    def test_extracts_into_dst(self):
+        with TemporaryDirectory() as d:
+            dst = os.path.join(d, 'run-data')
+            extract_tar_once(FakeFilestore(), 'ref', dst)
+            self.assertEqual(sorted(p.name for p in Path(dst, 'static').iterdir()), ['first.bin', 'footprint.bin'])
+            self.assertFalse(Path(f'{dst}.partial').exists())
+
+    def test_failed_extraction_leaves_no_dst_and_retry_extracts_again(self):
+        with TemporaryDirectory() as d:
+            dst = os.path.join(d, 'run-data')
+            with self.assertRaises(RuntimeError):
+                extract_tar_once(FakeFilestore(fail=True), 'ref', dst)
+            self.assertFalse(Path(dst).exists())
+            self.assertFalse(Path(f'{dst}.partial').exists())
+
+            retry = FakeFilestore()
+            extract_tar_once(retry, 'ref', dst)
+            self.assertEqual(retry.calls, 1)
+            self.assertTrue(Path(dst, 'static', 'footprint.bin').exists())
+
+    def test_completed_extraction_is_not_repeated(self):
+        with TemporaryDirectory() as d:
+            dst = os.path.join(d, 'run-data')
+            first, second = FakeFilestore(), FakeFilestore()
+            extract_tar_once(first, 'ref', dst)
+            extract_tar_once(second, 'ref', dst)
+            self.assertEqual((first.calls, second.calls), (1, 0))
+
+    def test_leftover_partial_from_a_killed_worker_is_replaced(self):
+        with TemporaryDirectory() as d:
+            dst = os.path.join(d, 'run-data')
+            Path(f'{dst}.partial', 'static').mkdir(parents=True)
+            Path(f'{dst}.partial', 'static', 'stale.bin').write_text('stale')
+            extract_tar_once(FakeFilestore(), 'ref', dst)
+            self.assertFalse(Path(dst, 'static', 'stale.bin').exists())
+            self.assertTrue(Path(dst, 'static', 'footprint.bin').exists())

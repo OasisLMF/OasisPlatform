@@ -41,7 +41,7 @@ from celery.signals import worker_init, worker_ready
 from celery.worker import state as worker_state
 from oasislmf.utils.exceptions import OasisException, OasisExceptionNoKeys
 
-from ..conf.iniconf import settings
+from ...conf.iniconf import settings
 
 logger = logging.getLogger(__name__)
 # re-emits the child's output (the task log handler is on the root logger, so it's captured there)

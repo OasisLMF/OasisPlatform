@@ -5,7 +5,7 @@ from celery.exceptions import Terminated
 from celery.signals import task_failure, task_revoked
 from celery.worker import state as worker_state
 
-from src.model_execution_worker.celery_error_handler import OasisWorkerTask
+from src.model_execution_worker.runtime.celery_error_handler import OasisWorkerTask
 
 
 class CancelledTaskTests(TestCase):
@@ -48,7 +48,7 @@ class CancelledTaskTests(TestCase):
     def _run(self, behaviour):
         self.behaviour = behaviour
         # the worker's own `task_revoked` handler asks the API to cancel the analysis
-        with mock.patch('src.model_execution_worker.distributed_tasks.signature') as sig:
+        with mock.patch('src.model_execution_worker.v2_worker_tasks.signature') as sig:
             result = self.task.apply(kwargs={'analysis_id': 1}, link_error=self.errback_task.s())
         sig.assert_called_once_with('cancel_subtasks', args=[1], queue=mock.ANY)
         return result
