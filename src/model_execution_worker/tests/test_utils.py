@@ -284,6 +284,12 @@ class ExtractTarOnce(TestCase):
             self.assertTrue(Path(dst, 'static', 'footprint.bin').exists())
 
 
+# Valid model settings, told apart by 'model_default_samples'
+CONFIG_SETTINGS = {'model_settings': {}, 'lookup_settings': {}, 'model_default_samples': 1}
+WORKER_SETTINGS = {'model_settings': {}, 'lookup_settings': {}, 'model_default_samples': 2}
+INVALID_SETTINGS = {'model_settings': {}, 'lookup_settings': {}, 'not_a_model_setting': True}
+
+
 class _ModelSettingsTestCase(TestCase):
     """ Model dir with 'oasislmf.json' and two settings files:
         - meta-data/model_settings.json  (referenced from oasislmf.json)
@@ -296,9 +302,9 @@ class _ModelSettingsTestCase(TestCase):
         self.config_path = os.path.join(self.model_dir, 'oasislmf.json')
         self.config_settings_file = os.path.join(self.model_dir, 'meta-data', 'model_settings.json')
         Path(self.config_settings_file).parent.mkdir()
-        Path(self.config_settings_file).write_text('{"source": "oasislmf.json"}')
+        Path(self.config_settings_file).write_text(json.dumps(CONFIG_SETTINGS))
         self.worker_settings_file = os.path.join(self.model_dir, 'worker_settings.json')
-        Path(self.worker_settings_file).write_text('{"source": "MODEL_SETTINGS_FILE"}')
+        Path(self.worker_settings_file).write_text(json.dumps(WORKER_SETTINGS))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -352,6 +358,24 @@ class GetModelSettingsPath(_ModelSettingsTestCase):
     def test_not_in_config_and_worker_file_not_set___none(self):
         self.assertIsNone(get_model_settings_path(self._settings(), None, self.config_path))
 
+    def test_not_in_config_and_worker_file_invalid___none_and_warning(self):
+        Path(self.worker_settings_file).write_text(json.dumps(INVALID_SETTINGS))
+
+        with self.assertLogs(level='WARNING') as logs:
+            result = get_model_settings_path(self._settings(self.worker_settings_file), {}, self.config_path)
+
+        self.assertIsNone(result)
+        self.assertIn(self.worker_settings_file, '\n'.join(logs.output))
+        self.assertIn('failed validation', '\n'.join(logs.output))
+
+    def test_config_file_invalid___still_returned(self):
+        Path(self.config_settings_file).write_text(json.dumps(INVALID_SETTINGS))
+        config = {'model_settings_json': 'meta-data/model_settings.json'}
+
+        result = get_model_settings_path(self._settings(self.worker_settings_file), config, self.config_path)
+
+        self.assertEqual(result, self.config_settings_file)
+
 
 class ConfigAddModelSettings(_ModelSettingsTestCase):
     def test_not_in_config___worker_settings_file_is_added(self):
@@ -380,6 +404,15 @@ class ConfigAddModelSettings(_ModelSettingsTestCase):
 
         self.assertEqual(config_add_model_settings(config, self._settings(), self.config_path), config)
 
+    def test_worker_settings_file_invalid___config_is_unchanged(self):
+        Path(self.worker_settings_file).write_text(json.dumps(INVALID_SETTINGS))
+        config = {'model_data_dir': 'model_data'}
+
+        with self.assertLogs(level='WARNING'):
+            result = config_add_model_settings(config, self._settings(self.worker_settings_file), self.config_path)
+
+        self.assertEqual(result, config)
+
 
 class GetModelSettings(_ModelSettingsTestCase):
     def test_config_sets_model_settings_json___registers_that_file(self):
@@ -387,28 +420,50 @@ class GetModelSettings(_ModelSettingsTestCase):
 
         result = get_model_settings(self._settings(self.worker_settings_file))
 
-        self.assertEqual(result, {'source': 'oasislmf.json'})
+        self.assertEqual(result, CONFIG_SETTINGS)
 
-    def test_model_specific_config___registers_its_file(self):
-        Path(self.model_dir, 'v1-oasislmf.json').write_text(json.dumps({'model_settings_json': 'meta-data/model_settings.json'}))
+    def test_oasislmf_config_setting___registers_that_configs_file(self):
+        self._write_config({'model_data_dir': 'model_data'})
+        deploy_config = os.path.join(self.model_dir, 'meta-data', 'oasislmf_deploy.json')
+        Path(deploy_config).write_text(json.dumps({'model_settings_json': 'model_settings.json'}))
 
-        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file), 'v1'), {'source': 'oasislmf.json'})
-        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file), 'other'), {'source': 'MODEL_SETTINGS_FILE'})
+        result = get_model_settings(self._settings(self.worker_settings_file, oasislmf_config=deploy_config))
+
+        self.assertEqual(result, CONFIG_SETTINGS)
+
+    def test_model_id_prefixed_config___ignored(self):
+        self._write_config({'model_data_dir': 'model_data'})
+        Path(self.model_dir, 'PiWind-oasislmf.json').write_text(json.dumps({'model_settings_json': 'meta-data/model_settings.json'}))
+
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), WORKER_SETTINGS)
 
     def test_config_without_model_settings_json___registers_worker_file(self):
         self._write_config({'model_data_dir': 'model_data'})
 
         result = get_model_settings(self._settings(self.worker_settings_file))
 
-        self.assertEqual(result, {'source': 'MODEL_SETTINGS_FILE'})
+        self.assertEqual(result, WORKER_SETTINGS)
 
     def test_no_config_file___registers_worker_file(self):
-        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), {'source': 'MODEL_SETTINGS_FILE'})
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), WORKER_SETTINGS)
 
     def test_invalid_config_file___registers_worker_file(self):
         Path(self.config_path).write_text('{not json')
 
-        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), {'source': 'MODEL_SETTINGS_FILE'})
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), WORKER_SETTINGS)
+
+    def test_worker_file_invalid___nothing_registered(self):
+        self._write_config({'model_data_dir': 'model_data'})
+        Path(self.worker_settings_file).write_text(json.dumps(INVALID_SETTINGS))
+
+        with self.assertLogs(level='WARNING'):
+            self.assertIsNone(get_model_settings(self._settings(self.worker_settings_file)))
+
+    def test_config_file_invalid___still_registered(self):
+        self._write_config({'model_settings_json': 'meta-data/model_settings.json'})
+        Path(self.config_settings_file).write_text(json.dumps(INVALID_SETTINGS))
+
+        self.assertEqual(get_model_settings(self._settings(self.worker_settings_file)), INVALID_SETTINGS)
 
     def test_config_points_at_missing_file___none(self):
         self._write_config({'model_settings_json': 'missing.json'})

@@ -107,9 +107,9 @@ def register_worker(sender, **k):
     m_supplier = os.environ.get('OASIS_MODEL_SUPPLIER_ID')
     m_name = os.environ.get('OASIS_MODEL_ID')
     m_id = os.environ.get('OASIS_MODEL_VERSION_ID')
-    m_settings = get_model_settings(settings, m_id)
+    m_settings = get_model_settings(settings)
     m_version = get_worker_versions()
-    m_conf = get_json(get_oasislmf_config_path(settings, m_id))
+    m_conf = get_json(get_oasislmf_config_path(settings))
     logger.info('register_worker: SUPPLIER_ID={}, MODEL_ID={}, VERSION_ID={}'.format(m_supplier, m_name, m_id))
     logger.info('versions: {}'.format(m_version))
     logger.info('settings: {}'.format(m_settings))
@@ -123,7 +123,7 @@ def register_worker(sender, **k):
                      '  set the envoritment variable OASIS_DISABLE_WORKER_REG=False'))
     else:
         logger.info('Auto registrating with the Oasis API:')
-        m_settings = get_model_settings(settings, m_id)
+        m_settings = get_model_settings(settings)
         logger.info('settings: {}'.format(m_settings))
 
         signature(
@@ -436,8 +436,7 @@ def prepare_input_generation_params(
     notify_api_status_v2(analysis_id, 'INPUTS_GENERATION_STARTED')
     update_all_tasks_ids(self.request)  # updates all the assigned task_ids
 
-    model_id = settings.get('worker', 'model_id')
-    config_path = get_oasislmf_config_path(settings, model_id)
+    config_path = get_oasislmf_config_path(settings)
     config = config_add_model_settings(config_strip_default_exposure(get_json(config_path)), settings, config_path)
     lookup_params = {**config, **params}
 
@@ -849,8 +848,7 @@ def prepare_losses_generation_params(
     notify_api_status_v2(analysis_id, 'RUN_STARTED')
     update_all_tasks_ids(self.request)  # updates all the assigned task_ids
 
-    model_id = settings.get('worker', 'model_id')
-    config_path = get_oasislmf_config_path(settings, model_id)
+    config_path = get_oasislmf_config_path(settings)
     config = config_add_model_settings(config_strip_default_exposure(get_json(config_path)), settings, config_path)
     run_params = {**config, **params}
 
