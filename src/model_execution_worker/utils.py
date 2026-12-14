@@ -501,6 +501,11 @@ def update_params(params, given_params):
     params["output_file"] = "outfile.csv"
 
 
+def _remote_storage_configured():
+    """ True when the worker's STORAGE_TYPE is a remote object store (S3, Azure, ...), not local / shared-fs """
+    return settings.get('worker', 'STORAGE_TYPE', fallback='shared-fs').lower() not in ('local-fs', 'shared-fs')
+
+
 def copy_or_download(source, destination):
     """
     Gets files needed into the storage they need to be in.
@@ -515,10 +520,12 @@ def copy_or_download(source, destination):
     if not source:
         return
     if not source.startswith("http"):
-        if os.path.isfile(source):
-            shutil.copy2(source, destination)
-        else:
+        if _remote_storage_configured() and not os.path.isfile(source):
             get_filestore(settings).get(source, destination, required=True)
+        else:
+            # Local / shared-fs storage: a missing path (e.g. unmounted shared FS)
+            # fails here with FileNotFoundError rather than in the filestore
+            shutil.copy2(source, destination)
         return
     with requests.get(source, stream=True) as response:
         response.raise_for_status()

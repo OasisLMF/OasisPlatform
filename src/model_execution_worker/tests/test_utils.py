@@ -239,9 +239,18 @@ class CopyOrDownload(TestCase):
             with open(dst) as f:
                 self.assertEqual(f.read(), 'a,b\n1,2\n')
 
+    def test_local_storage_missing_path___file_not_found_raised(self):
+        with TemporaryDirectory() as d:
+            with patch('src.model_execution_worker.utils._remote_storage_configured', return_value=False), \
+                    patch('src.model_execution_worker.utils.get_filestore') as get_filestore:
+                with self.assertRaises(FileNotFoundError):
+                    copy_or_download(os.path.join(d, 'missing.csv'), os.path.join(d, 'dst.csv'))
+            get_filestore.assert_not_called()
+
     def test_object_key___fetched_through_filestore(self):
         filestore = MagicMock()
-        with patch('src.model_execution_worker.utils.get_filestore', return_value=filestore), \
+        with patch('src.model_execution_worker.utils._remote_storage_configured', return_value=True), \
+                patch('src.model_execution_worker.utils.get_filestore', return_value=filestore), \
                 patch('src.model_execution_worker.utils.requests.get') as get:
             copy_or_download('oasis/files/abc123.csv', '/tmp/run/location.csv')
         filestore.get.assert_called_once_with('oasis/files/abc123.csv', '/tmp/run/location.csv', required=True)
