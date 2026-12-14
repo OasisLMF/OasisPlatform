@@ -163,6 +163,23 @@ class RelatedFileManager(models.Manager):
         )
 
 
+def remote_storage_is_shared():
+    """
+    True when the worker reads the same bucket / container as the server, so it can
+    fetch an object by key with its own credentials instead of a download URL.
+    """
+    if settings.STORAGE_TYPE in settings.AWS_S3:
+        return settings.AWS_SHARED_BUCKET
+    if settings.STORAGE_TYPE in settings.AZURE:
+        return settings.AZURE_SHARED_CONTAINER
+    return False
+
+
+def remote_object_key(storage_file):
+    """ Object key of a remote-storage file, as the worker's filestore expects it """
+    return os.path.join(storage_file.storage.location, storage_file.name)
+
+
 def file_storage_link(storage_obj, fullpath=False):
     """
     Return link to file storage based on 'STORAGE_TYPE' value in settings.py
@@ -189,19 +206,11 @@ def file_storage_link(storage_obj, fullpath=False):
 
     # Remote storage links (Azure or AWS-S3)
     if settings.STORAGE_TYPE in settings.AWS_S3 + settings.AZURE:
-        shared_storage = (
-            settings.AWS_SHARED_BUCKET
-            if settings.STORAGE_TYPE in settings.AWS_S3 else
-            settings.AZURE_SHARED_CONTAINER
-        )
-        if shared_storage or fullpath:
-            # Return object key for shared S3 bucket
-            return os.path.join(
-                storage_file.storage.location,
-                storage_file.name,
-            )
+        if fullpath or remote_storage_is_shared():
+            # Return object key for shared bucket / container
+            return remote_object_key(storage_file)
         else:
-            # Return Download URL to S3 Object
+            # Return Download URL to remote object
             return storage_file.storage.url(storage_file.name)
 
     # Shared FS filename

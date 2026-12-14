@@ -13,7 +13,9 @@ from rest_framework.reverse import reverse
 from rest_framework.exceptions import ValidationError
 from celery import chain
 
-from ..files.models import RelatedFile, delete_related_files, related_file_row_count
+from ..files.models import (
+    RelatedFile, delete_related_files, related_file_row_count, remote_object_key, remote_storage_is_shared,
+)
 from ..permissions.group_auth import resolve_user
 from src.server.oasisapi.celery_app_v2 import v2 as celery_app_v2
 from .v2_api.tasks import record_exposure_output, record_validation_output, record_transform_output
@@ -263,18 +265,6 @@ class Portfolio(TimeStampedModel):
         task.apply_async(queue='oasis-internal-worker', priority=10)
 
 
-def _remote_storage_is_shared():
-    """
-    True when the worker reads the same bucket / container as the server, so it can
-    fetch an object by key with its own credentials (same rule as `file_storage_link`).
-    """
-    if settings.STORAGE_TYPE in settings.AWS_S3:
-        return settings.AWS_SHARED_BUCKET
-    if settings.STORAGE_TYPE in settings.AZURE:
-        return settings.AZURE_SHARED_CONTAINER
-    return False
-
-
 def get_path_or_url(file):
     """
     Local storage returns the absolute path. Remote storage backends (S3, Azure, GCS)
@@ -286,8 +276,8 @@ def get_path_or_url(file):
         try:
             return file.path
         except NotImplementedError:
-            if _remote_storage_is_shared():
-                return os.path.join(file.storage.location, file.name)
+            if remote_storage_is_shared():
+                return remote_object_key(file)
             return file.url
     return None
 
