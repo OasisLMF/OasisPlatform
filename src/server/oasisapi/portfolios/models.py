@@ -20,7 +20,6 @@ from ..permissions.group_auth import resolve_user
 from src.server.oasisapi.celery_app_v2 import v2 as celery_app_v2
 from .v2_api.tasks import record_exposure_output, record_validation_output, record_transform_output
 
-import os
 import re
 import csv
 import json
