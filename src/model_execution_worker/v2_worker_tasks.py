@@ -36,7 +36,6 @@ from .utils import (
     merge_dirs,
     prepare_complex_model_file_inputs,
     config_strip_default_exposure,
-    config_worker_loss_defaults,
     copy_pre_analysis_extra_files,
     unwrap_task_args,
     notify_api_status_v2,
@@ -851,7 +850,7 @@ def prepare_losses_generation_params(
 
     model_id = settings.get('worker', 'model_id')
     config_path = get_oasislmf_config_path(settings, model_id)
-    config = config_worker_loss_defaults(config_strip_default_exposure(get_json(config_path)), settings)
+    config = config_strip_default_exposure(get_json(config_path))
     run_params = {**config, **params}
 
     from oasislmf.manager import OasisManager
