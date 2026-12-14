@@ -17,6 +17,7 @@ from ...analyses.v1_api.serializers import AnalysisSerializer
 from ...files.v1_api.views import handle_related_file
 from ...files.v1_api.serializers import PortfolioRelatedFileSerializer
 from ..models import Portfolio, csv_into_currency_conversion_json
+from ...permissions.group_auth import resolve_user
 from ...schemas.custom_swagger import FILE_RESPONSE, FILE_FORMAT_PARAM
 from ...schemas.serializers import StorageLinkSerializer
 from .serializers import (
@@ -256,7 +257,7 @@ class PortfolioViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
 
         if method == 'post':
-            instance.run_oed_validation(request.user.pk)
+            instance.run_oed_validation(user_pk=resolve_user(request.user).pk)
 
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
