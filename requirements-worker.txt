@@ -205,7 +205,7 @@ numpy==2.5.4
     #   scikit-learn
     #   scipy
     #   shapely
-oasis-data-manager[zstd]==0.2.5
+oasis-data-manager[zstd]==0.2.6
     # via
     #   -r requirements-worker.in
     #   oasislmf
