@@ -347,7 +347,7 @@ The oasislmf orchestrator runs the loss kernel as a pool of Python workers inste
 
 The option can be set in three places, listed from lowest to highest precedence:
 
-1. **Model oasislmf.json** (every analysis run with that model data): add ``"orchestrator": true`` to the model's oasislmf.json. The worker uses the first of these files that exists: ``OASISLMF_CONFIG`` if it is set, ``<MODEL_DATA_DIRECTORY>/<MODEL_ID>-oasislmf.json`` (v2 only), ``<MODEL_DATA_DIRECTORY>/oasislmf.json``, then ``/var/oasis/oasislmf.json``. It passes the file's contents to oasislmf in both v1 and v2 runs.
+1. **Model oasislmf.json** (every analysis run with that model data): add ``"orchestrator": true`` to the model's oasislmf.json (see :ref:`model-settings-file-resolution` for where the worker looks for it). The worker passes its contents to oasislmf in both v1 and v2 runs.
 2. **OASIS_ORCHESTRATOR environment variable** (one worker deployment): set ``OASIS_ORCHESTRATOR=true`` on the worker container, for example in the Helm ``env`` list. The model worker image sets ``OASIS_ENV_OVERRIDE=true``, so oasislmf reads ``OASIS_<PARAM>`` variables for its own options, and they override the values in oasislmf.json.
 3. **Analysis settings** (one analysis): add ``"computation_settings": {"orchestrator": true}`` to the analysis settings file. This overrides both of the above, so it can also turn the orchestrator off for a single analysis.
 
