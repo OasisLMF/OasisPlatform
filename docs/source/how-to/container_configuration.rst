@@ -336,6 +336,33 @@ These options configure the worker's ability to interact with various storage ba
    "AZURE_TOKEN_CREDENTIAL", "String", "None", "(Inferred) A token credential for authentication with Azure Blob Storage, typically for OAuth/Managed Identity."
    "AZURE_CACHE_CONTROL", "String", "None", "Value for the Cache-Control header on uploaded Azure blobs."
 
+Running Losses with the OasisLMF Orchestrator
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The oasislmf orchestrator runs the loss kernel as a pool of Python workers instead of the generated bash script. It is switched on by the oasislmf ``orchestrator`` option (default ``False``), not by a worker setting.
+
+.. note::
+
+   The ``orchestrator`` option is not in a released oasislmf yet. It is added by `OasisLMF#2304 <https://github.com/OasisLMF/OasisLMF/pull/2304>`_, so the worker must be built with an oasislmf that includes that change, for example by building ``Dockerfile.model_worker`` with ``--build-arg oasislmf_branch=<branch>``. Workers with an older oasislmf, including every published ``coreoasis/model_worker`` image so far, silently ignore all three settings below and run losses with the bash script.
+
+The option can be set in three places, listed from lowest to highest precedence:
+
+1. **Model oasislmf.json** (every analysis run with that model data): add ``"orchestrator": true`` to the model's oasislmf.json (see :ref:`model-settings-file-resolution` for where the worker looks for it). The worker passes its contents to oasislmf in both v1 and v2 runs.
+2. **OASIS_ORCHESTRATOR environment variable** (one worker deployment): set ``OASIS_ORCHESTRATOR=true`` on the worker container, for example in the Helm ``env`` list. The model worker image sets ``OASIS_ENV_OVERRIDE=true``, so oasislmf reads ``OASIS_<PARAM>`` variables for its own options, and they override the values in oasislmf.json.
+3. **Analysis settings** (one analysis): add ``"computation_settings": {"orchestrator": true}`` to the analysis settings file. This overrides both of the above, so it can also turn the orchestrator off for a single analysis.
+
+The orchestrator sizes its worker pool from the container's cgroup memory limit. A worker pod with no memory limit sees the memory of the whole node, so the pool can be sized past what the node can give it and the worker gets OOM-killed. In the ``oasis-models`` Helm chart, set a limit with the optional per-worker ``resources`` value:
+
+.. code-block:: yaml
+
+    workers:
+      piwind_demo_v2:
+        resources:
+          requests:
+            memory: 4Gi
+          limits:
+            memory: 6Gi
+
 Celery Configuration Options
 ----------------------------
 
