@@ -226,7 +226,7 @@ psycopg-pool==3.3.3
     # via psycopg
 psycopg2-binary==2.9.13
     # via -r requirements-server.in
-pyarrow==26.0.0
+pyarrow==26.0.1
     # via
     #   -r requirements-server.in
     #   ods-tools
